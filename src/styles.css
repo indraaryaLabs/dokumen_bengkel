@@ -42,7 +42,8 @@
   }
 }
 *,*::before,*::after { box-sizing:border-box; }
-body { margin:0; min-width:320px; min-height:100dvh; background:var(--base); color:var(--text); }
+html { scrollbar-gutter: stable; }
+body { margin:0; min-width:0; min-height:100dvh; background:var(--base); color:var(--text); }
 button,input,textarea,select { font:inherit; }
 button,a,input,select,textarea { -webkit-tap-highlight-color:transparent; }
 button,a { touch-action:manipulation; }
@@ -421,10 +422,11 @@ input[type='date'] { min-height:46px; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .workspace { view-transition-name: workspace-surface; }
-  ::view-transition-group(workspace-surface) { animation-duration: var(--motion-surface); animation-timing-function: var(--motion-ease); }
+  ::view-transition-group(workspace-surface) { animation: none; }
+  ::view-transition { overflow: clip; }
   ::view-transition-old(root), ::view-transition-new(root) { animation: none; }
-  ::view-transition-old(workspace-surface) { animation: surface-out 250ms ease-in both; }
-  ::view-transition-new(workspace-surface) { animation: surface-in var(--motion-surface) var(--motion-ease) both; }
+  ::view-transition-old(workspace-surface) { animation: surface-out 130ms ease-out both; }
+  ::view-transition-new(workspace-surface) { animation: surface-in var(--motion-surface) var(--motion-ease) 130ms both; }
   .lock-card { animation: surface-in var(--motion-surface) var(--motion-ease) both; }
   .setup-banner, .error { animation: soft-reveal 320ms var(--motion-ease) both; }
   .dialog[open] { animation: sheet-in 430ms var(--motion-ease) both; }
@@ -444,7 +446,7 @@ input[type='date'] { min-height:46px; }
     .workspace > main, .preview-active .preview-column { animation: soft-reveal var(--motion-surface) var(--motion-ease) backwards; }
   }
 }
-@keyframes surface-in { from { opacity: .56; transform: translateY(7px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes surface-in { from { opacity: 0; transform: translateY(7px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes surface-out { from { opacity: 1; } to { opacity: 0; } }
 @keyframes sheet-in { from { opacity: 0; transform: translateY(18px) scale(.992); } to { opacity: 1; transform: translateY(0) scale(1); } }
 @keyframes sheet-out { from { opacity: 1; transform: translateY(0); } to { opacity: 0; transform: translateY(12px); } }
