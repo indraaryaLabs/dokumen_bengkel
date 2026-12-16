@@ -1,3 +1,39 @@
 # Dokumen Bengkel
 
-Ruang kerja privat untuk menerbitkan dokumen dan mencatat pembayaran bengkel.
+Ruang kerja privat untuk menyiapkan estimasi, invoice, nota, tagihan sisa, dan bukti pelunasan. Saya membuatnya untuk mencatat pekerjaan fabrikasi dan perawatan bengkel tanpa memisahkan dokumen dari riwayat pembayarannya.
+
+## Cara kerja
+
+- Terbitkan dokumen sebagai PDF A4, lalu unduh atau bagikan dari perangkat.
+- Catat DP, pembayaran penuh, atau koreksi pada transaksi yang sama. Nominal tagihan sisa berasal dari saldo invoice.
+- Buka kembali PDF lama dengan format saat terbit. Dokumen baru menggunakan template yang tersimpan pada setiap snapshot.
+- Simpan draf antarperangkat, ekspor arsip ke CSV, atau unduh cadangan JSON dari Pengaturan.
+- Kunci layar dengan PIN atau keluar untuk mengakhiri sesi pada perangkat yang digunakan.
+
+## Pengembangan
+
+Gunakan Node.js 24 dan jalankan:
+
+```sh
+npm ci
+npm run check
+npm run dev
+```
+
+Preview lokal menggunakan SQLite dalam memori dengan identitas pengujian. Setiap restart membuat workspace uji baru. Tes mencakup penghitungan DP, penerbitan dokumen, PDF banyak halaman, proteksi akses, penukaran sesi satu kali, dan logout.
+
+## Struktur
+
+| Direktori | Isi |
+| --- | --- |
+| `src/` | React, editor dokumen, arsip, pembayaran, dan PDF |
+| `worker/` | API, validasi akses, dan transaksi Cloudflare D1 |
+| `drizzle/` | Migrasi SQL D1 |
+| `api/` dan `shared/` | Gateway Vercel dan utilitas sesi |
+| `tests/` | Tes alur dokumen dan autentikasi |
+
+## Deploy
+
+`npm run build` menghasilkan frontend di `build-client/`. Konfigurasi Vercel terdapat di `vercel.json`. Backend Cloudflare memakai hasil `npm run build:worker` dan migrasi SQL sesuai urutan.
+
+Pada deployment privat, gateway Vercel meneruskan permintaan ke backend yang sama setelah identitas pemilik diverifikasi. Kode penukaran sesi hanya bisa dipakai sekali, dan akses data tetap membutuhkan PIN. Konfigurasikan `BENGKEL_SITE_ORIGIN`, `BENGKEL_SITE_SERVICE_TOKEN`, `BENGKEL_BRIDGE_SECRET`, dan `BENGKEL_BRIDGE_ORIGINS` melalui environment hosting. Backend memerlukan `BENGKEL_BRIDGE_SECRET` dan daftar origin yang sama. Gunakan alamat HTTPS yang persis, dipisahkan koma. Konfigurasi akun dan database tersimpan di layanan hosting.

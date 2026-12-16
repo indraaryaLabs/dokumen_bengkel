@@ -1,0 +1,9 @@
+node_modules/
+dist/
+build-client/
+.env*
+.wrangler/
+*.sqlite*
+artifacts/
+.vercel/
+worker/assets.generated.ts

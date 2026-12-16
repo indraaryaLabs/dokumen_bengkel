@@ -1,0 +1,145 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { PDFDocument } from 'pdf-lib'
+import { apply, balances, cleanState, createFrom, defaultProfile, docTotal, newDocument, newLine, statusFor, today } from '../src/model.ts'
+import { documentFile } from '../src/pdf.ts'
+import { filterArchive, invoiceQueue, nextDocument } from '../src/ledger.ts'
+import { localDatabase } from '../scripts/local-database.mjs'
+import worker from '../dist/server/index.js'
+
+const id = () => crypto.randomUUID()
+const initial = { ...cleanState(), profile: { ...defaultProfile, name: 'Bengkel Contoh' } }
+const sample = (kind, price = 12_500_000) => {
+  const doc = newDocument(kind)
+  doc.title = 'Fabrikasi kopling bor'
+  doc.customer.name = 'PT Contoh'
+  if (doc.lines.length) Object.assign(doc.lines[0], { label: 'Bubut badan kopling', price })
+  return doc
+}
+const issue = (state, doc, operation = id()) => apply(state, { type: 'issue', doc, expected: doc.version }, operation)
+const payment = (doc, amount) => ({ type: 'payment', docId: doc.id, amount, method: 'Transfer', date: today(), note: '' })
+
+test('DP dari estimasi dibawa ke satu invoice dan dokumen sisa dibekukan saat diterbitkan', () => {
+  const estimate = sample('estimate')
+  let state = issue(initial, estimate)
+  state = apply(state, payment(estimate, 5_000_000), id())
+  const issuedEstimate = state.docs[0]
+  const invoiceDraft = createFrom(issuedEstimate, 'invoice')
+  state = issue(state, invoiceDraft)
+  const invoice = state.docs[0]
+  assert.equal(balances(invoice, state).remaining, 7_500_000)
+  assert.throws(() => issue(state, createFrom(issuedEstimate, 'invoice')), /invoice aktif/)
+  state = issue(state, createFrom(invoice, 'balance'))
+  const balance = state.docs[0]
+  assert.equal(balance.snapshot.remaining, 7_500_000)
+  assert.equal(nextDocument(state, invoice, 'balance')?.id, balance.id)
+  assert.equal(invoiceQueue(state).length, 1)
+  assert.equal(filterArchive(state, 'kopling PT', 'Perlu ditagih', '').length, 1)
+  assert.throws(() => issue(state, createFrom(invoice, 'balance')), /sudah terbit/)
+  assert.throws(() => issue(state, createFrom(invoice, 'receipt')), /saldo Rp0/)
+  assert.throws(() => apply(state, payment(invoice, 7_500_001), id()), /melebihi saldo/)
+  const operation = id()
+  state = apply(state, payment(invoice, 7_500_000), operation)
+  state = issue(state, createFrom(invoice, 'receipt'))
+  const receipt = state.docs[0]
+  assert.equal(receipt.snapshot.paid, 12_500_000)
+  assert.equal(receipt.snapshot.history.length, 2)
+  assert.equal(receipt.snapshot.templateVersion, 2)
+  assert.equal(invoiceQueue(state).length, 0)
+  assert.equal(nextDocument(state, invoice, 'receipt')?.id, receipt.id)
+  assert.throws(() => issue(state, createFrom(invoice, 'receipt')), /sudah terbit/)
+  assert.equal(balances(balance, state, true).remaining, 7_500_000)
+  assert.equal(statusFor(balance, state), 'Lunas')
+  state = apply(state, { type: 'reverse', entryId: operation, reason: 'Pembayaran tercatat dua kali' }, id())
+  assert.equal(statusFor(receipt, state), 'Dikoreksi')
+  assert.equal(balances(invoice, state).remaining, 7_500_000)
+  assert.throws(() => apply(state, { type: 'reverse', entryId: operation, reason: 'Ulang' }, id()), /sudah dikoreksi/)
+})
+
+test('nota mencatat pembayaran tunggal dan dokumen terbit tidak dapat ditimpa', () => {
+  const doc = sample('note', 899_000)
+  doc.lines[0].qty = '1,5'
+  assert.equal(docTotal(doc), 1_348_500)
+  const state = issue(initial, doc)
+  assert.equal(state.entries.length, 1)
+  assert.equal(state.docs[0].snapshot.remaining, 0)
+  assert.equal(state.entries[0].amount, 1_348_500)
+  assert.throws(() => apply(state, { type: 'save', doc, expected: 0 }, id()), /dikunci/)
+})
+
+test('dokumen manual dan versi invoice lama mempertahankan snapshot', () => {
+  const balance = { ...sample('balance'), reference: 'Nota kertas 34', externalTotal: 1_000_000, externalPaid: 250_000 }
+  let state = issue(initial, balance)
+  assert.equal(state.docs[0].snapshot.reference, 'Nota kertas 34')
+  assert.equal(state.docs[0].snapshot.remaining, 750_000)
+  assert.equal(state.entries.length, 0)
+  const receipt = { ...sample('receipt'), externalTotal: 123, externalPaid: 123, reference: 'Nota kertas 88' }
+  state = issue(state, receipt)
+  assert.equal(state.docs[0].snapshot.remaining, 0)
+  const draft = sample('invoice')
+  state = issue(state, draft)
+  const issued = state.docs[0]
+  const revision = createFrom(issued, 'invoice', true)
+  revision.lines[0].price = 13_000_000
+  state = issue(state, revision)
+  assert.equal(state.docs.find(doc => doc.id === issued.id).snapshot.total, 12_500_000)
+  assert.equal(state.docs.find(doc => doc.id === issued.id).supersededBy, revision.id)
+})
+
+test('PDF A4 mempertahankan ukuran dan item panjang melintasi beberapa halaman', async () => {
+  const draft = sample('invoice')
+  draft.customer.name = 'PT Contoh — Pesanan Ａ'
+  draft.lines = Array.from({ length: 88 }, (_, index) => ({ ...newLine(), label: 'Pekerjaan ' + (index + 1), price: 12_000,
+    detail: 'Bubut poros Ø32 mm; finishing dan pengemasan. '.repeat(8),
+  }))
+  const state = issue(initial, draft)
+  const pdf = await documentFile(state.docs[0], state)
+  const parsed = await PDFDocument.load(await pdf.arrayBuffer())
+  assert.ok(pdf.name.startsWith('INV-'))
+  assert.ok(parsed.getPageCount() > 3)
+  for (const page of parsed.getPages()) {
+    assert.equal(Math.round(page.getWidth()), 595)
+    assert.equal(Math.round(page.getHeight()), 842)
+  }
+})
+
+test('API menolak akses tanpa identitas atau PIN dan mencegah pembayaran ganda saat permintaan diulang', async () => {
+  const DB = await localDatabase()
+  const origin = 'https://preview.satuarah.example'
+  const call = (path, { owner = 'owner-one', cookie, body, spoof } = {}) => {
+    const headers = new Headers()
+    if (owner) headers.set('oai-authenticated-user-id', owner)
+    if (cookie) headers.set('cookie', cookie)
+    if (body) { headers.set('origin', spoof ?? origin); headers.set('content-type', 'application/json') }
+    return worker.fetch(new Request(origin + path, { headers, method: body ? 'POST' : 'GET', body: body && JSON.stringify(body) }), { DB })
+  }
+  assert.deepEqual(await (await call('/api/ready', { owner: '' })).json(), { ready: true })
+  assert.equal((await call('/api/state', { owner: '' })).status, 401)
+  assert.equal((await call('/api/state')).status, 401)
+  assert.equal((await call('/api/session', { body: { pin: '418306', confirm: '418306' }, spoof: 'https://elsewhere.example' })).status, 403)
+  const session = await call('/api/session', { body: { pin: '418306', confirm: '418306' } })
+  assert.equal(session.status, 200)
+  const cookie = session.headers.get('set-cookie').split(';')[0]
+  const recovery = (await session.json()).recovery
+  assert.match(recovery, /^(?:[A-F0-9]{8}-){3}[A-F0-9]{8}$/)
+  assert.match(session.headers.get('set-cookie'), /Secure; HttpOnly; SameSite=Strict/)
+  assert.equal((await call('/api/state', { owner: 'owner-two', cookie })).status, 401)
+  const save = (action, operation = id()) => call('/api/state', { cookie, body: { operation, action } })
+  assert.equal((await save({ type: 'profile', profile: initial.profile })).status, 200)
+  const invoice = sample('invoice')
+  assert.equal((await save({ type: 'issue', doc: invoice, expected: 0 })).status, 200)
+  const operation = id()
+  const concurrent = await Promise.all([save(payment(invoice, 5_000_000), operation), save(payment(invoice, 5_000_000), operation)])
+  for (const response of concurrent) assert.equal(response.status, 200)
+  const state = await (await call('/api/state', { cookie })).json()
+  assert.equal(state.entries.length, 1)
+  assert.equal(state.entries[0].amount, 5_000_000)
+  const recovered = await call('/api/session', { body: { pin: '291584', confirm: '291584', recovery } })
+  assert.equal(recovered.status, 200)
+  const recoveredCookie = recovered.headers.get('set-cookie').split(';')[0]
+  assert.equal((await call('/api/state', { cookie })).status, 401)
+  assert.equal((await call('/api/session', { body: { pin: '418306' } })).status, 401)
+  assert.equal((await call('/api/session', { body: { pin: '291584', confirm: '291584', recovery } })).status, 401)
+  assert.equal((await call('/api/lock', { cookie: recoveredCookie, body: {} })).status, 200)
+  assert.equal((await call('/api/state', { cookie: recoveredCookie })).status, 401)
+})

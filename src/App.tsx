@@ -1,0 +1,172 @@
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { ArrowRight, LockKeyhole } from 'lucide-react'
+import { getSession, getState, request, RequestError, saveAction, type Session } from './api'
+import type { Action, State } from './model'
+import { Brand, Dialog, ErrorText } from './ui'
+import { Workspace } from './Workspace'
+
+export type Theme = 'system' | 'light' | 'dark'
+const presets = new Set(['system', 'light', 'dark'])
+const sessionEvent = 'bengkel-session-changed'
+const nativeSignIn = '/signin-with-chatgpt?return_to=/'
+
+export function App() {
+  const [theme, setTheme] = useState<Theme>(() => {
+    const saved = localStorage.getItem('bengkel-theme')
+    return saved && presets.has(saved) ? saved as Theme : 'system'
+  })
+  const [session, setSession] = useState<Session | null>(null)
+  const [state, setState] = useState<State | null>(null)
+  const [starting, setStarting] = useState(true)
+  const [error, setError] = useState('')
+  const [loginUrl, setLoginUrl] = useState('')
+  const loadEpoch = useRef(0)
+  const [recoveryCode, setRecoveryCode] = useState('')
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme
+    localStorage.setItem('bengkel-theme', theme)
+  }, [theme])
+
+  const load = useCallback(async () => {
+    const revision = ++loadEpoch.current
+    setStarting(true)
+    setError('')
+    try {
+      const next = await getSession()
+      const records = next.unlocked ? await getState() : null
+      if (revision !== loadEpoch.current) return
+      setSession(next)
+      setLoginUrl('')
+      setState(records)
+    } catch (caught) {
+      if (revision !== loadEpoch.current) return
+      if (caught instanceof RequestError && ['LOCKED', 'SIGN_IN'].includes(caught.code ?? '')) {
+        setState(null)
+        setSession(caught.code === 'LOCKED' ? { unlocked: false, setup: false, email: '' } : null)
+        setLoginUrl(caught.code === 'SIGN_IN' ? caught.loginUrl ?? nativeSignIn : '')
+      } else {
+        setError((caught as Error).message)
+      }
+    } finally { if (revision === loadEpoch.current) setStarting(false) }
+  }, [])
+  useEffect(() => {
+    void load()
+    const refreshSession = (event: StorageEvent) => {
+      if (event.key !== sessionEvent) return
+      setState(null)
+      setRecoveryCode('')
+      void load()
+    }
+    const refreshOnReturn = (event: PageTransitionEvent) => {
+      if (!event.persisted) return
+      setState(null)
+      void load()
+    }
+    window.addEventListener('storage', refreshSession)
+    window.addEventListener('pageshow', refreshOnReturn)
+    return () => {
+      window.removeEventListener('storage', refreshSession)
+      window.removeEventListener('pageshow', refreshOnReturn)
+    }
+  }, [load])
+
+  const commit = useCallback(async (action: Action) => {
+    const revision = loadEpoch.current
+    try {
+      const next = await saveAction(action)
+      if (revision === loadEpoch.current) setState(previous => previous && previous.revision > next.revision ? previous : next)
+      return next
+    } catch (caught) {
+      if (caught instanceof RequestError && ['LOCKED', 'SIGN_IN'].includes(caught.code ?? '')) void load()
+      throw caught
+    }
+  }, [load])
+
+  async function unlock(pin: string, confirm: string, recovery?: string) {
+    const result = await request<{ recovery?: string }>('/api/session', { pin, confirm, recovery })
+    if (result.recovery) setRecoveryCode(result.recovery)
+    await load()
+  }
+  function clearSession() {
+    ++loadEpoch.current
+    setState(null)
+    setRecoveryCode('')
+    localStorage.setItem(sessionEvent, crypto.randomUUID())
+  }
+
+  async function lock() {
+    await request('/api/lock', {})
+    clearSession()
+    await load()
+  }
+
+  async function logout() {
+    const result = await request<{ redirect: string }>('/api/logout', {})
+    clearSession()
+    const path = result.redirect
+    location.replace(path === '/' || path === '/signout-with-chatgpt?return_to=/' ? path : '/')
+  }
+
+  if (session?.unlocked && state) {
+    return <><Workspace state={state} commit={commit} theme={theme} onTheme={setTheme} onLock={lock} onLogout={logout} refresh={load} />
+      {recoveryCode && <Dialog title="Simpan kode pemulihan" dismissible={false} onClose={() => undefined}>
+        <p className="muted">Kode ini membantu Anda membuat PIN baru jika lupa. Simpan di tempat aman. Kode hanya muncul di layar ini.</p>
+        <label>Kode pemulihan<input readOnly value={recoveryCode} onFocus={event => event.target.select()} /></label>
+        <div className="dialog-actions"><button className="button secondary" onClick={async event => {
+          const control = event.currentTarget
+          try { await navigator.clipboard.writeText(recoveryCode); control.textContent = 'Tersalin' }
+          catch { control.textContent = 'Salin dari kolom' }
+        }}>Salin kode</button><button className="button primary" onClick={() => setRecoveryCode('')}>Sudah disimpan</button></div>
+      </Dialog>}
+    </>
+  }
+  return <LockScreen starting={starting} setup={session?.setup ?? false} loginUrl={loginUrl} startError={error} unlock={unlock} reload={load} />
+}
+
+function LockScreen({ starting, setup, loginUrl, startError, unlock, reload }: {
+  starting: boolean; setup: boolean; loginUrl: string; startError: string
+  unlock: (pin: string, confirm: string, recovery?: string) => Promise<void>; reload: () => Promise<void>
+}) {
+  const [pin, setPin] = useState('')
+  const [confirm, setConfirm] = useState('')
+  const [recovering, setRecovering] = useState(false)
+  const [recovery, setRecovery] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  async function submit(event: FormEvent) {
+    event.preventDefault()
+    setError('')
+    setBusy(true)
+    try { await unlock(pin, confirm, recovering ? recovery : undefined); setPin(''); setConfirm('') }
+    catch (caught) { setError((caught as Error).message) }
+    finally { setBusy(false) }
+  }
+  return <main className="lock-layout">
+    <div className="lock-identity">
+      <Brand name="SatuArah" inverse />
+      <div className="identity-ruling" aria-hidden="true"><i /><i /><i /><i /></div>
+      <div className="identity-caption"><span>Dokumen</span><span>Bengkel</span></div>
+    </div>
+    <div className="lock-content">
+      <div className="lock-mobile-brand"><Brand /></div>
+      <div className="lock-card">
+        <div className="lock-context"><LockKeyhole size={15} strokeWidth={1.7} /> Akses pemilik</div>
+        <h1>{starting ? 'Membuka ruang kerja' : recovering ? 'Pulihkan PIN' : setup ? 'Buat PIN Anda' : 'Masuk dengan PIN'}</h1>
+        {starting ? <p className="muted">Memeriksa akses…</p> : loginUrl ?
+          <><p className="muted">{location.search.includes('login=expired') ? 'Sesi login telah kedaluwarsa. Coba masuk kembali.' : 'Gunakan akun ChatGPT pemilik ruang kerja ini.'}</p><a className="button primary" href={loginUrl === '/api/auth-start' ? loginUrl : nativeSignIn} target="_top">Masuk dengan ChatGPT <ArrowRight size={16} /></a></> :
+          startError ? <><ErrorText error={startError} /><button className="button primary" onClick={reload}>Coba lagi</button></> :
+          <form className="lock-form" onSubmit={submit}>
+            <p className="muted">{recovering ? 'Masukkan kode pemulihan untuk membuat PIN baru.' : setup ? 'Pilih 6–10 digit untuk mengunci ruang kerja ini.' : 'Masukkan PIN ruang kerja Anda.'}</p>
+            {recovering && <label>Kode pemulihan<input value={recovery} required maxLength={38} autoComplete="off" spellCheck={false} onChange={event => setRecovery(event.target.value)} /></label>}
+            <label>{recovering ? 'PIN baru' : 'PIN akses'}<input aria-label={recovering ? 'PIN baru' : 'PIN akses'} type="password" inputMode="numeric" autoComplete="off" pattern="[0-9]{6,10}" placeholder="••••••" required maxLength={10} value={pin} onChange={event => setPin(event.target.value.replace(/\D/g, ''))} /></label>
+            {(setup || recovering) && <label>Ulangi PIN<input type="password" inputMode="numeric" autoComplete="off" pattern="[0-9]{6,10}" required maxLength={10} value={confirm} onChange={event => setConfirm(event.target.value.replace(/\D/g, ''))} /></label>}
+            <ErrorText error={error} />
+            <button className="button primary lock-submit" disabled={busy}>{busy ? 'Memeriksa…' : setup || recovering ? 'Simpan PIN' : 'Buka ruang kerja'}<ArrowRight size={17} aria-hidden="true" /></button>
+            {!setup && <button type="button" className="text-button PIN-reset" onClick={() => { setRecovering(value => !value); setPin(''); setConfirm(''); setRecovery(''); setError('') }}>{recovering ? 'Kembali ke PIN' : 'Lupa PIN?'}</button>}
+          </form>}
+      </div>
+      <div className="lock-footer">SatuArah</div>
+    </div>
+  </main>
+}
