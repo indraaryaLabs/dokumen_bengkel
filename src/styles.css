@@ -421,12 +421,6 @@ input[type='date'] { min-height:46px; }
   --motion-surface: 480ms;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .workspace { view-transition-name: workspace-surface; }
-  ::view-transition-group(workspace-surface) { animation: none; }
-  ::view-transition { overflow: clip; }
-  ::view-transition-old(root), ::view-transition-new(root) { animation: none; }
-  ::view-transition-old(workspace-surface) { animation: surface-out 130ms ease-out both; }
-  ::view-transition-new(workspace-surface) { animation: surface-in var(--motion-surface) var(--motion-ease) 130ms both; }
   .lock-card { animation: surface-in var(--motion-surface) var(--motion-ease) both; }
   .setup-banner, .error { animation: soft-reveal 320ms var(--motion-ease) both; }
   .dialog[open] { animation: sheet-in 430ms var(--motion-ease) both; }
@@ -442,12 +436,8 @@ input[type='date'] { min-height:46px; }
   }
   .choice-arrow, .row-chevron, .expander summary svg { transition: transform 260ms var(--motion-ease), color 220ms ease; }
   .choice:hover .choice-arrow, .doc-row:hover .row-chevron { transform: translateX(3px); }
-  @supports not (view-transition-name: workspace-surface) {
-    .workspace > main, .preview-active .preview-column { animation: soft-reveal var(--motion-surface) var(--motion-ease) backwards; }
-  }
 }
 @keyframes surface-in { from { opacity: 0; transform: translateY(7px); } to { opacity: 1; transform: translateY(0); } }
-@keyframes surface-out { from { opacity: 1; } to { opacity: 0; } }
 @keyframes sheet-in { from { opacity: 0; transform: translateY(18px) scale(.992); } to { opacity: 1; transform: translateY(0) scale(1); } }
 @keyframes sheet-out { from { opacity: 1; transform: translateY(0); } to { opacity: 0; transform: translateY(12px); } }
 @keyframes backdrop-in { from { opacity: 0; } to { opacity: 1; } }

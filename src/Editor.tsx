@@ -138,8 +138,8 @@ export function Editor({ initial, state, customers, savedLines, commit, onBack, 
         <div className="editor-status"><span className="muted saved-note" role="status">{notice === 'Draf tersimpan' && <CircleCheck size={16} />}{notice || 'Draf baru'}</span><button type="button" className="icon-btn outline" aria-label="Opsi draf" onClick={() => setDraftMenu(true)}><Ellipsis size={19} /></button></div>
       </div>
       <div className="editor-switch" aria-label="Mode editor">
-        <button type="button" aria-pressed={!mobilePreview} onClick={() => { if (mobilePreview) changeView(() => setMobilePreview(false)) }}>Isi dokumen</button>
-        <button type="button" aria-pressed={mobilePreview} onClick={() => { if (!mobilePreview) changeView(() => setMobilePreview(true)) }}><Eye size={16} /> Pratinjau</button>
+        <button type="button" aria-pressed={!mobilePreview} onClick={() => { if (mobilePreview) changeView(() => setMobilePreview(false), '.editor-grid') }}>Isi dokumen</button>
+        <button type="button" aria-pressed={mobilePreview} onClick={() => { if (!mobilePreview) changeView(() => setMobilePreview(true), '.editor-grid') }}><Eye size={16} /> Pratinjau</button>
       </div>
     </div>
     <div className={'editor-grid ' + (mobilePreview ? 'preview-active' : '')}>
