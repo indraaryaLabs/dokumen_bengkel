@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowLeft, ChevronDown, CircleCheck, Ellipsis, Eye, Info, Plus, Trash2 } from 'lucide-react'
+import { ArrowLeft, ChevronDown, CircleCheck, Ellipsis, Eye, Plus, Trash2 } from 'lucide-react'
 import { balances, documentKinds, lineTotal, MAX_MONEY, newLine, paymentMethods, rupiah, units, type Customer, type Doc, type Line, type Method, type State } from './model'
 import { Dialog, ErrorText } from './ui'
 import { DocumentPaper } from './DocumentPaper'
@@ -13,9 +13,9 @@ export function MoneyInput({ value, onChange, label }: { value: number; onChange
   }} /></span></label>
 }
 
-export function Editor({ initial, state, customers, savedLines, commit, onBack, onIssued, onReload, onProfile, registerExit, backLabel }: {
+export function Editor({ initial, state, customers, savedLines, commit, onBack, onIssued, onReload, registerExit, backLabel }: {
   initial: Doc; state: State; customers: Customer[]; savedLines: Line[]; commit: Commit; onBack: () => void
-  onIssued: (doc: Doc) => void; onReload: () => Promise<void>; onProfile: (doc: Doc) => void
+  onIssued: (doc: Doc) => void; onReload: () => Promise<void>
   registerExit: (save: (() => Promise<Doc>) | null) => void; backLabel: string
 }) {
   const [doc, setDoc] = useState(initial)
@@ -89,9 +89,6 @@ export function Editor({ initial, state, customers, savedLines, commit, onBack, 
 
   async function leave() {
     try { await persist(); onBack() } catch { /* Error is visible in the editor. */ }
-  }
-  async function profile() {
-    try { onProfile(await persist()) } catch { /* Keep the unsaved editor open. */ }
   }
   async function issue() {
     window.clearTimeout(autosave.current)
@@ -191,12 +188,11 @@ export function Editor({ initial, state, customers, savedLines, commit, onBack, 
           <button type="button" className="button secondary small add-line" disabled={doc.lines.length >= 100} onClick={() => write({ lines: [...doc.lines, newLine()] })}><Plus size={18} /> Tambah item</button>
         </section>}
         <section className="form-section"><label>Catatan untuk pelanggan<textarea rows={2} placeholder="Contoh: Pengerjaan dimulai setelah DP diterima." maxLength={1200} value={doc.description} onChange={event => write({ description: event.target.value })} /></label></section>
-        {!state.profile.name && <div className="setup-banner"><Info size={18} /><div><strong>Nama bengkel diperlukan</strong><p>Isi profil sebelum menerbitkan PDF.</p></div><button type="button" className="button secondary small" onClick={profile}>Atur profil</button></div>}
         <ErrorText error={error} />
         {error.includes('perangkat lain') && <button type="button" className="button secondary small" onClick={onReload}>Muat ulang draf</button>}
         <div className="editor-actions">
           <span className="editor-total"><small>{doc.kind === 'balance' ? 'Sisa tagihan' : 'Total'}</small><strong>{rupiah(doc.kind === 'balance' ? amounts.remaining : amounts.total)}</strong></span>
-          <button className="button primary" disabled={busy || !state.profile.name}>Terbitkan <ChevronDown size={15} className="forward"/></button>
+          <button className="button primary" disabled={busy}>Terbitkan <ChevronDown size={15} className="forward"/></button>
         </div>
       </form>
       <aside className="preview-column" aria-label="Pratinjau dokumen">

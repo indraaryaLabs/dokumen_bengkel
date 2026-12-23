@@ -1,3 +1,4 @@
+import { BUSINESS_NAME } from './branding'
 import { balances, formatDate, lineTotal, paperTitle, rupiah, type Doc, type State } from './model'
 
 export function DocumentPaper({ doc, state }: { doc: Doc; state: State }) {
@@ -8,7 +9,7 @@ export function DocumentPaper({ doc, state }: { doc: Doc; state: State }) {
   const showBank = (doc.kind === 'invoice' || doc.kind === 'balance') && money.remaining > 0 && p.account
   return <article className="document-paper" aria-label={paperTitle(doc)}>
     <header className="paper-head">
-      <div className="paper-brand">{p.logo && <img src={p.logo} alt="" />}<div><strong>{p.name || 'Nama bengkel'}</strong>{(p.address || p.phone) && <small>{[p.address, p.phone].filter(Boolean).join('\n')}</small>}</div></div>
+      <div className="paper-brand">{p.logo && <img src={p.logo} alt="" />}<div><strong>{p.name || BUSINESS_NAME}</strong>{(p.address || p.phone) && <small>{[p.address, p.phone].filter(Boolean).join('\n')}</small>}</div></div>
       <div className="paper-type"><h2>{paperTitle(doc)}</h2><span className="ref">{doc.number || 'Draf'}</span></div>
     </header>
     <div className="paper-parties">
@@ -29,6 +30,6 @@ export function DocumentPaper({ doc, state }: { doc: Doc; state: State }) {
       <div className="paper-history"><strong>Riwayat pembayaran</strong>{money.history.map(entry => <small key={entry.id}>{formatDate(entry.date)} · {entry.amount < 0 ? 'Koreksi' : entry.method} · {rupiah(entry.amount)}</small>)}</div>)}
     {showBank && <div className="paper-history"><strong>Rekening pembayaran</strong><small>{[p.bank, p.account, p.accountName].filter(Boolean).join(' · ')}</small></div>}
     {doc.description && <div className="paper-history"><strong>Catatan</strong><small>{doc.description}</small></div>}
-    <footer className="paper-footer"><span>{p.name || 'Dokumen Bengkel'}</span><span className="ref">{doc.number || 'DRAF'}</span></footer>
+    <footer className="paper-footer"><span>{p.name || BUSINESS_NAME}</span><span className="ref">{doc.number || 'DRAF'}</span></footer>
   </article>
 }

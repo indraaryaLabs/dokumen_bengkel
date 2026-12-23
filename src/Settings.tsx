@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { ArrowLeft, Download, Monitor, Moon, Sun } from 'lucide-react'
+import { BUSINESS_NAME } from './branding'
 import type { Profile } from './model'
 import { ErrorText } from './ui'
 import type { Theme } from './App'
@@ -8,7 +9,7 @@ import type { Commit } from './Workspace'
 export function Settings({ profile, commit, theme, onTheme, onBack, onSaved, onBackup }: {
   profile: Profile; theme: Theme; commit: Commit; onTheme: (theme: Theme) => void; onBack: () => void; onSaved: () => void; onBackup: () => void
 }) {
-  const [data, setData] = useState(profile)
+  const [data, setData] = useState(() => ({ ...profile, name: BUSINESS_NAME }))
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
   const patch = (field: keyof Profile, value: string) => setData(current => ({ ...current, [field]: value }))
@@ -32,11 +33,11 @@ export function Settings({ profile, commit, theme, onTheme, onBack, onSaved, onB
   }
   return <main className="content settings-page">
     <button className="back" onClick={onBack}><ArrowLeft size={16} /> Dokumen</button>
-    <div className="page-heading"><div><h1>Pengaturan</h1><p className="muted">Identitas bengkel dan tampilan ruang kerja.</p></div></div>
+    <div className="page-heading"><div><h1>Pengaturan</h1><p className="muted">Informasi penerbit dokumen dan tampilan ruang kerja.</p></div></div>
     <form className="settings-form" onSubmit={submit}>
-      <section className="panel"><h2>Identitas bengkel</h2>
+      <section className="panel"><h2>Penerbit dokumen</h2>
         <div className="field-grid">
-          <label>Nama bengkel<input required value={data.name} onChange={e => patch('name', e.target.value)} maxLength={100} /></label>
+          <label>Nama penerbit<input value={BUSINESS_NAME} readOnly /></label>
           <label>Nomor WhatsApp<input type="tel" inputMode="tel" value={data.phone} onChange={e => patch('phone', e.target.value)} maxLength={35} /></label>
           <label className="full">Alamat<textarea rows={2} value={data.address} onChange={e => patch('address', e.target.value)} maxLength={400} /></label>
           <div className="full logo-field">{data.logo && <img src={data.logo} alt="Logo bengkel" />}

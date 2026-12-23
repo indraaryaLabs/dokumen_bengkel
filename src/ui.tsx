@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ClipboardList, FileCheck2, FileClock, FileSpreadsheet, ReceiptText, X, ChevronRight } from 'lucide-react'
+import { BUSINESS_NAME } from './branding'
 import { motionAllowed } from './motion'
 import { documentKinds, type Kind, type State, type Doc, statusFor } from './model'
 
@@ -8,7 +9,7 @@ export function KindIcon({ kind, size = 18 }: { kind: Kind; size?: number }) {
   const Icon = kindIcons[kind]
   return <Icon size={size} strokeWidth={1.75} aria-hidden="true" />
 }
-export function Brand({ name = 'Dokumen Bengkel', inverse = false }: { name?: string; inverse?: boolean }) {
+export function Brand({ name = BUSINESS_NAME, inverse = false }: { name?: string; inverse?: boolean }) {
   return <span className={'brand' + (inverse ? ' inverse' : '')}>
     <span className="brand-mark" aria-hidden="true"><i /><i /><i /></span>
     <span className="brand-name">{name}</span>

@@ -111,10 +111,6 @@ input[type='date'] { min-height:46px; }
 .archive-total small { font-size:.72rem; color:var(--muted); margin-bottom:5px; }
 .archive-total strong { font-size:clamp(.85rem, 3.25vw, 1.07rem); font-weight:620; letter-spacing:-.05em; }
 .archive-total svg { width:15px; color:var(--accent-on); }
-.setup-banner { display:flex; align-items:center; justify-content:space-between; gap:9px; padding:11px 12px; margin-bottom:18px; background:var(--accent-soft); border-left:2px solid var(--accent); }
-.setup-banner strong { font-size:.88rem; }
-.setup-banner p { color:var(--muted); font-size:.79rem; line-height:1.42; margin-top:3px; }
-.setup-banner .button { border-color:var(--accent); color:var(--accent-on); }
 .listing { min-width:0; }
 .list-tools { display:grid; gap:11px; padding:0 0 11px; border-bottom:1px solid var(--border); }
 .filter-row { display:flex; align-items:center; flex-wrap:wrap; gap:3px 4px; }
@@ -217,7 +213,6 @@ input[type='date'] { min-height:46px; }
 .line-bottom strong { font-family:var(--mono); font-size:.85rem; }
 .line-bottom .icon-btn { min-height:37px; min-width:37px; }
 .add-line { justify-self:start; }
-.editor-form > .setup-banner { margin-top:12px; margin-bottom:0; }
 .editor-form > .error { margin:10px 0; }
 .editor-actions { position:fixed; z-index:2; inset:auto 0 0; display:flex; justify-content:space-between; align-items:center; gap:10px; padding:9px 16px max(11px,env(safe-area-inset-bottom)); border-top:1px solid var(--border); background:var(--base); }
 .editor-total { display:grid; gap:2px; }
@@ -386,7 +381,7 @@ input[type='date'] { min-height:46px; }
   .lock-card { width:min(100%,375px); }
   .lock-content { padding-inline:clamp(30px,6vw,78px); }
   .lock-identity .brand { align-self:start; }
-  .identity-caption { display:grid; line-height:.94; letter-spacing:-.085em; font-size:clamp(2.7rem,7vw,6rem); font-weight:560; z-index:1; padding-bottom:8px; }
+  .identity-caption { max-width:8.5ch; text-wrap:balance; line-height:.94; letter-spacing:-.085em; font-size:clamp(2.7rem,7vw,6rem); font-weight:560; z-index:1; padding-bottom:8px; }
   .identity-ruling { position:absolute; inset:17% -31% 8% 31%; transform:rotate(-34deg); pointer-events:none; }
   .identity-ruling i { position:absolute; top:13%; height:75%; width:1px; left:10%; background:#e7e0d033; }
   .identity-ruling i:nth-child(2) { left:30%; top:0; height:91%; }
@@ -422,7 +417,7 @@ input[type='date'] { min-height:46px; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .lock-card { animation: surface-in var(--motion-surface) var(--motion-ease) both; }
-  .setup-banner, .error { animation: soft-reveal 320ms var(--motion-ease) both; }
+  .error { animation: soft-reveal 320ms var(--motion-ease) both; }
   .dialog[open] { animation: sheet-in 430ms var(--motion-ease) both; }
   .dialog[open]::backdrop { animation: backdrop-in 370ms ease both; }
   .dialog[data-leaving] { animation: sheet-out 230ms ease-in both; pointer-events: none; }

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { PDFDocument } from 'pdf-lib'
 import { apply, balances, cleanState, createFrom, defaultProfile, docTotal, newDocument, newLine, statusFor, today } from '../src/model.ts'
+import { BUSINESS_NAME } from '../src/branding.ts'
 import { documentFile } from '../src/pdf.ts'
 import { filterArchive, invoiceQueue, nextDocument } from '../src/ledger.ts'
 import { localDatabase } from '../scripts/local-database.mjs'
@@ -84,6 +85,19 @@ test('dokumen manual dan versi invoice lama mempertahankan snapshot', () => {
   state = issue(state, revision)
   assert.equal(state.docs.find(doc => doc.id === issued.id).snapshot.total, 12_500_000)
   assert.equal(state.docs.find(doc => doc.id === issued.id).supersededBy, revision.id)
+})
+
+test('nama penerbit baru berlaku untuk draf dan PDF dengan profil lama', async () => {
+  const draft = sample('invoice')
+  const previous = { ...draft, snapshot: { ...balances(draft, initial), profile: initial.profile } }
+  assert.equal(balances(previous, initial, true).profile.name, initial.profile.name)
+  assert.equal(balances(draft, initial, true).profile.name, BUSINESS_NAME)
+  const state = issue({ ...initial, profile: { ...initial.profile, name: '' } }, draft)
+  const published = state.docs[0]
+  assert.equal(published.snapshot.profile.name, BUSINESS_NAME)
+  const pdf = await documentFile(published, state)
+  const parsed = await PDFDocument.load(await pdf.arrayBuffer())
+  assert.equal(parsed.getAuthor(), BUSINESS_NAME)
 })
 
 test('PDF A4 mempertahankan ukuran dan item panjang melintasi beberapa halaman', async () => {

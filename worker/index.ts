@@ -1,3 +1,4 @@
+import { BUSINESS_NAME } from '../src/branding.ts'
 import { apply, cleanState, RuleError } from '../src/model.ts'
 import type { Action, State } from '../src/model.ts'
 import { assets } from './assets.generated.ts'
@@ -194,7 +195,7 @@ async function api(request: Request, url: URL, env: Environment) {
   const nativeOwner = request.headers.get('oai-authenticated-user-id')
   const remote = nativeOwner ? null : await remoteIdentity(request, env)
   const owner = nativeOwner || remote?.owner
-  if (!owner) return json({ error: 'Masuk dengan akun pemilik untuk membuka Dokumen Bengkel.', code: 'SIGN_IN' }, 401)
+  if (!owner) return json({ error: `Masuk dengan akun pemilik untuk membuka ${BUSINESS_NAME}.`, code: 'SIGN_IN' }, 401)
   if (!env.DB) return json({ error: 'Database bengkel sedang disiapkan.' }, 503)
   const db = env.DB
   const method = request.method

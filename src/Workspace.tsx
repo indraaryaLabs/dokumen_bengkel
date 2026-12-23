@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowRight, ChevronDown, ChevronRight, Download, FileText, LockKeyhole, LogOut, Plus, Search, X } from 'lucide-react'
+import { ChevronDown, ChevronRight, Download, FileText, LockKeyhole, LogOut, Plus, Search, X } from 'lucide-react'
 import { documentKinds, balances, createFrom, duplicate, formatDate, newDocument, normalizedPhone, paperTitle, rupiah, statusFor, type Action, type Doc, type Kind, type State } from './model'
 import { archivedValue, filterArchive, filters, invoiceQueue, isOverdue, nextDocument, paymentDocument, type Filter } from './ledger'
+import { BUSINESS_NAME } from './branding'
 import { Brand, Dialog, DocChooser, ErrorText, KindIcon, Status } from './ui'
 import { Editor } from './Editor'
 import { DocumentView } from './DocumentView'
@@ -31,7 +32,6 @@ export function Workspace({ state, commit, theme, onTheme, onLock, onLogout, ref
   const [accessMenu, setAccessMenu] = useState<'menu' | 'lock' | 'logout' | null>(null)
   const [sessionBusy, setSessionBusy] = useState(false)
   const [lockError, setLockError] = useState('')
-  const [profileReturn, setProfileReturn] = useState<Doc | null>(null)
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState<Filter>('Semua')
   const [kindFilter, setKindFilter] = useState<Kind | ''>('')
@@ -133,7 +133,7 @@ export function Workspace({ state, commit, theme, onTheme, onLock, onLogout, ref
     const url = URL.createObjectURL(new Blob(['\uFEFF', records.map(row => row.map(value).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' }))
     const download = document.createElement('a')
     download.href = url
-    download.download = 'Arsip-Dokumen-Bengkel.csv'
+    download.download = 'arsip-bengkel-las-bubut-ilham.csv'
     download.click()
     setTimeout(() => URL.revokeObjectURL(url), 30_000)
   }
@@ -141,7 +141,7 @@ export function Workspace({ state, commit, theme, onTheme, onLock, onLogout, ref
   return <div className={'app-frame ' + (screen.type === 'editor' ? 'editing' : '')}>
     <header className="masthead">
       <div className="masthead-inner">
-        <button className="brand-link" onClick={() => void section('list')}><Brand name={state.profile.name || 'Dokumen Bengkel'} /></button>
+        <button className="brand-link" onClick={() => void section('list')}><Brand /></button>
         <nav aria-label="Ruang kerja" className="main-nav">
           {([{ type: 'list', title: 'Dokumen' }, { type: 'payments', title: 'Pembayaran' }, { type: 'settings', title: 'Pengaturan' }] as const).map(item =>
             <button key={item.type} aria-current={active === item.type ? 'page' : undefined} onClick={() => void section(item.type)}>{item.title}</button>)}
@@ -158,7 +158,6 @@ export function Workspace({ state, commit, theme, onTheme, onLock, onLogout, ref
           <div><h1>Dokumen</h1><p className="muted">{state.docs.length ? state.docs.length + ' dokumen dalam arsip' : 'Estimasi, invoice, dan nota bengkel.'}</p></div>
           {!!queue.length && <button className="archive-total" onClick={() => void section('payments')}><span><small>Sisa invoice</small><strong className="num">{rupiah(outstanding)}</strong></span><ChevronRight size={18} /></button>}
         </div>
-        {!state.profile.name && <div className="setup-banner"><div><strong>Lengkapi identitas bengkel</strong><p>Nama bengkel akan tercantum di setiap dokumen terbit.</p></div><button className="button secondary small" onClick={() => void section('settings')}>Isi profil <ArrowRight size={14} /></button></div>}
         <section className="listing" aria-label="Arsip dokumen">
           <div className="list-tools">
             <div className="filter-row" aria-label="Status dokumen">{filters.map(value => <button className="filter" aria-pressed={filter === value} key={value} onClick={() => setFilter(value)}>{value}</button>)}</div>
@@ -216,12 +215,9 @@ export function Workspace({ state, commit, theme, onTheme, onLock, onLogout, ref
           </section>
         </div>
       </main>}
-      {screen.type === 'settings' && <Settings profile={state.profile} commit={commit} onBack={list} theme={theme} onTheme={onTheme} onBackup={() => exportBackup(state)} onSaved={() => {
-        setToast('Pengaturan tersimpan.')
-        if (profileReturn) { edit(profileReturn); setProfileReturn(null) }
-      }} />}
+      {screen.type === 'settings' && <Settings profile={state.profile} commit={commit} onBack={list} theme={theme} onTheme={onTheme} onBackup={() => exportBackup(state)} onSaved={() => setToast('Pengaturan tersimpan.')} />}
       {screen.type === 'editor' && <Editor key={screen.doc.id} initial={screen.doc} state={state} customers={customers} savedLines={savedLines} commit={commit}
-        registerExit={registerExit} backLabel={backLabel} onBack={back} onIssued={issued} onReload={refresh} onProfile={doc => { setProfileReturn(doc); navigate({ type: 'settings' }) }} />}
+        registerExit={registerExit} backLabel={backLabel} onBack={back} onIssued={issued} onReload={refresh} />}
       {detail && <DocumentView key={detail.id} doc={detail} state={state} commit={commit} backLabel={backLabel} onBack={back} open={open}
         onDuplicate={() => edit(duplicate(detail))} onRevise={() => edit(createFrom(detail, detail.kind, true))}
         onCreate={kind => createRelated(detail, kind)} onInvoice={() => createRelated(detail, 'invoice')} onNotice={setToast} />}
@@ -233,7 +229,7 @@ export function Workspace({ state, commit, theme, onTheme, onLock, onLogout, ref
         <button className="choice" onClick={() => setAccessMenu('logout')}><LogOut size={18} /><span><strong>Keluar</strong><small>Akhiri sesi di perangkat ini.</small></span></button>
       </div>
     </Dialog>}
-    {(accessMenu === 'lock' || accessMenu === 'logout') && <Dialog title={accessMenu === 'lock' ? 'Kunci ruang kerja?' : 'Keluar dari Dokumen Bengkel?'} onClose={() => setAccessMenu(null)} dismissible={!sessionBusy}>
+    {(accessMenu === 'lock' || accessMenu === 'logout') && <Dialog title={accessMenu === 'lock' ? 'Kunci ruang kerja?' : `Keluar dari ${BUSINESS_NAME}?`} onClose={() => setAccessMenu(null)} dismissible={!sessionBusy}>
       <p className="muted">{accessMenu === 'lock' ? 'Buka kembali ruang kerja ini dengan PIN Anda.' : 'Masuk kembali dengan akun pemilik dan PIN untuk membuka dokumen.'}</p><ErrorText error={lockError} />
       <div className="dialog-actions"><button className="button secondary" disabled={sessionBusy} onClick={() => setAccessMenu(null)}>Batal</button><button className="button primary" disabled={sessionBusy} onClick={() => void sessionAction(accessMenu)}>{sessionBusy ? 'Memproses…' : accessMenu === 'lock' ? 'Kunci' : 'Keluar'}</button></div>
     </Dialog>}
@@ -246,7 +242,7 @@ function exportBackup(state: State) {
   const url = URL.createObjectURL(new Blob([JSON.stringify(saved, null, 2)], { type: 'application/json' }))
   const download = document.createElement('a')
   download.href = url
-  download.download = 'dokumen-bengkel-cadangan-' + saved.exportedAt.slice(0, 10) + '.json'
+  download.download = 'bengkel-las-bubut-ilham-cadangan-' + saved.exportedAt.slice(0, 10) + '.json'
   download.click()
   window.setTimeout(() => URL.revokeObjectURL(url), 30_000)
 }

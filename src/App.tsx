@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { ArrowRight, LockKeyhole } from 'lucide-react'
 import { getSession, getState, request, RequestError, saveAction, type Session } from './api'
 import type { Action, State } from './model'
+import { BUSINESS_NAME } from './branding'
 import { Brand, Dialog, ErrorText } from './ui'
 import { Workspace } from './Workspace'
 
@@ -146,7 +147,7 @@ function LockScreen({ starting, setup, loginUrl, startError, unlock, reload }: {
     <div className="lock-identity">
       <Brand name="SatuArah" inverse />
       <div className="identity-ruling" aria-hidden="true"><i /><i /><i /><i /></div>
-      <div className="identity-caption"><span>Dokumen</span><span>Bengkel</span></div>
+      <div className="identity-caption">{BUSINESS_NAME}</div>
     </div>
     <div className="lock-content">
       <div className="lock-mobile-brand"><Brand /></div>

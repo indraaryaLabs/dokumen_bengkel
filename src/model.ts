@@ -1,3 +1,5 @@
+import { BUSINESS_NAME } from './branding.ts'
+
 export const documentKinds = {
   estimate: { label: 'Estimasi Harga', short: 'Estimasi', prefix: 'EST', description: 'Penawaran sebelum pekerjaan dimulai.' },
   invoice: { label: 'Invoice', short: 'Invoice', prefix: 'INV', description: 'Tagihan jasa atau barang untuk pelanggan.' },
@@ -37,7 +39,7 @@ export type Action =
 
 export class RuleError extends Error {}
 
-export const defaultProfile: Profile = { name: '', address: '', phone: '', bank: '', account: '', accountName: '', logo: '' }
+export const defaultProfile: Profile = { name: BUSINESS_NAME, address: '', phone: '', bank: '', account: '', accountName: '', logo: '' }
 
 export function today(now = Date.now()) {
   return new Date(now + 8 * 60 * 60 * 1000).toISOString().slice(0, 10)
@@ -107,7 +109,7 @@ export function balances(doc: Doc, state: State, frozen = false): Snapshot {
   } else if (doc.kind === 'note' && !doc.issuedAt) {
     paid = total
   }
-  return { total, paid, remaining: Math.max(0, total - paid), history, profile: state.profile, reference: source?.number || doc.reference }
+  return { total, paid, remaining: Math.max(0, total - paid), history, profile: { ...state.profile, name: BUSINESS_NAME }, reference: source?.number || doc.reference }
 }
 
 export function sameSettlement(previous: Snapshot | null, current: Snapshot) {
@@ -194,7 +196,6 @@ function cleanDoc(state: State, input: Doc, old: Doc | undefined, stamp: string)
 }
 
 function validateIssue(doc: Doc, state: State) {
-  must(state.profile.name, 'Isi nama bengkel di Pengaturan sebelum menerbitkan dokumen.')
   must(doc.title && doc.customer.name, 'Isi judul pekerjaan dan nama pelanggan.')
   must(!doc.due || doc.due >= doc.date, 'Tanggal jatuh tempo atau masa berlaku harus sama atau setelah tanggal dokumen.')
   if (doc.kind === 'estimate' || doc.kind === 'invoice' || doc.kind === 'note') {

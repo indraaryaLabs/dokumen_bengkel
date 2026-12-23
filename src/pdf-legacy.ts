@@ -1,4 +1,5 @@
 import { PDFDocument, StandardFonts, rgb, type PDFFont } from 'pdf-lib'
+import { BUSINESS_NAME } from './branding.ts'
 import { balances, formatDate, lineTotal, paperTitle, rupiah, type Doc, type State } from './model.ts'
 
 const pageSize: [number, number] = [595.28, 841.89]
@@ -53,7 +54,7 @@ export async function documentFile(doc: Doc, state: State) {
   const money = balances(doc, state, true)
   const profile = money.profile
   pdf.setTitle(title + ' ' + doc.number)
-  pdf.setAuthor(profile.name || 'Dokumen Bengkel')
+  pdf.setAuthor(profile.name || BUSINESS_NAME)
   let page = pdf.addPage(pageSize)
   let y = height - edge
   function draw(value: string, x: number, at: number, size = 10, font = regular, color = ink) {
@@ -94,7 +95,7 @@ export async function documentFile(doc: Doc, state: State) {
       companyX += 57
     } catch { /* The text identity remains legible if a logo file is invalid. */ }
   }
-  const companyEnd = block(profile.name || 'Bengkel', companyX, y, 230 - (companyX - edge), 17, bold)
+  const companyEnd = block(profile.name || BUSINESS_NAME, companyX, y, 230 - (companyX - edge), 17, bold)
   const addressEnd = profile.address ? block(profile.address, companyX, companyEnd - 2, 220 - (companyX - edge), 9, regular, muted) : companyEnd
   const phoneEnd = profile.phone ? block(profile.phone, companyX, addressEnd, 220, 9, regular, muted) : addressEnd
   right(title, width - edge, y, 23, bold, accent)
