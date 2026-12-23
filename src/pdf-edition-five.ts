@@ -346,8 +346,8 @@ export async function composeEditionFive(doc: Doc, state: State, edition = 5) {
 
   if (refined && doc.signoff) {
     const signature = doc.signoff
-    const signerWidth = artwork ? 218 : 148
-    const signoffRight = rightEdge - (signature.counterparty ? 16 : 44)
+    const signerWidth = artwork ? (signature.meterai && signature.stampId ? 188 : 164) : 144
+    const signoffRight = rightEdge
     const signerX = signoffRight - signerWidth
     const signatureRuleWidth = 112
     const names = [{ name: signature.issuer || company, x: signerX }]

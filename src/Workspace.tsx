@@ -29,9 +29,9 @@ function route(state: State): Screen {
   return { type: 'list' }
 }
 
-export function Workspace({ state, commit, theme, onTheme, onLock, onLogout, refresh, demo = false, portfolio = false, sessionDeadline, renewSession, verifySession }: {
+export function Workspace({ state, commit, theme, onTheme, onLock, onLogout, refresh, demo = false, portfolio = false, sharedAccount, workspaceId, sessionDeadline, renewSession, verifySession }: {
   state: State; commit: Commit; theme: Theme; onTheme: (theme: Theme) => void; onLock: () => Promise<void>; onLogout: () => Promise<void>; refresh: () => Promise<State | null | void>; demo?: boolean; portfolio?: boolean
-  sessionDeadline?: number; renewSession?: () => Promise<number>; verifySession?: (clearOnFailure: boolean) => Promise<void>
+  sharedAccount?: boolean; workspaceId?: string; sessionDeadline?: number; renewSession?: () => Promise<number>; verifySession?: (clearOnFailure: boolean) => Promise<void>
 }) {
   const [screen, setScreen] = useState<Screen>(() => route(state))
   const [chooser, setChooser] = useState(false)
@@ -242,7 +242,7 @@ export function Workspace({ state, commit, theme, onTheme, onLock, onLogout, ref
         </div>
       </div>
     </header>
-    {portfolio && <div className="portfolio-strip">Ruang portofolio</div>}
+    {portfolio && !sharedAccount && <div className="portfolio-strip">Arsip perangkat</div>}
     <div className="workspace" data-screen={screen.type}>
       {screen.type === 'list' && <main className="content list-page">
         <div className="page-heading archive-heading">
@@ -306,7 +306,7 @@ export function Workspace({ state, commit, theme, onTheme, onLock, onLogout, ref
           </section>
         </div>
       </main>}
-      {screen.type === 'settings' && <Settings onLogout={portfolio || demo ? undefined : () => { setLockError(''); setAccessMenu('logout') }} profile={state.profile} commit={commit} onBack={list} theme={theme} onTheme={onTheme} onBackup={() => exportBackup(state)} onSaved={() => setToast('Pengaturan tersimpan.')} />}
+      {screen.type === 'settings' && <Settings sharedAccount={sharedAccount} workspaceId={workspaceId} onLogout={portfolio || demo ? undefined : () => { setLockError(''); setAccessMenu('logout') }} profile={state.profile} commit={commit} onBack={list} theme={theme} onTheme={onTheme} onBackup={() => exportBackup(state)} onSaved={() => setToast('Pengaturan tersimpan.')} />}
       {screen.type === 'editor' && <Editor key={screen.doc.id} initial={screen.doc} state={state} customers={customers} savedLines={savedLines} commit={commit}
         registerExit={registerExit} backLabel={backLabel} onBack={back} onDeleted={() => { navigate({ type: 'list' }, true); setToast('Draf dihapus.') }} onIssued={issued} onReload={refresh} />}
       {detail && <DocumentView key={detail.id} doc={detail} state={state} commit={commit} backLabel={backLabel} onBack={back} open={open}

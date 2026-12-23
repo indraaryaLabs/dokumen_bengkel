@@ -108,6 +108,22 @@ export function App() {
     }
   }, [load, verifySession])
 
+  const sharedSession = session?.shared === true && session.unlocked
+  useEffect(() => {
+    if (!sharedSession) return
+    function refreshOnFocus() {
+      if (document.visibilityState !== 'visible') return
+      const epoch = loadEpoch.current
+      void getState().then(records => {
+        if (epoch === loadEpoch.current) setState(previous => !previous || previous.revision > records.revision ? previous : records)
+      }).catch(caught => {
+        if (epoch === loadEpoch.current && caught instanceof RequestError && ['LOCKED', 'SIGN_IN'].includes(caught.code ?? '')) void verifySession(true)
+      })
+    }
+    document.addEventListener('visibilitychange', refreshOnFocus)
+    return () => document.removeEventListener('visibilitychange', refreshOnFocus)
+  }, [sharedSession, verifySession])
+
   const commit = useCallback(async (action: Action) => {
     const revision = loadEpoch.current
     try {
@@ -146,7 +162,7 @@ export function App() {
   }
 
   if (session?.unlocked && state) {
-    return <><Workspace state={state} commit={commit} theme={theme} onTheme={setTheme} portfolio={session.portfolio} onLock={lock} onLogout={logout} refresh={load} sessionDeadline={session.validUntil} renewSession={renewSession} verifySession={verifySession} />
+    return <><Workspace state={state} commit={commit} theme={theme} onTheme={setTheme} portfolio={session.portfolio} sharedAccount={session.shared} workspaceId={session.workspaceId} onLock={lock} onLogout={logout} refresh={load} sessionDeadline={session.validUntil} renewSession={renewSession} verifySession={verifySession} />
       {recoveryCode && <Dialog title="Simpan kode pemulihan" dismissible={false} onClose={() => undefined}>
         <p className="muted">Kode ini membantu Anda membuat PIN baru jika lupa. Simpan di tempat aman. Kode hanya muncul di layar ini.</p>
         <label>Kode pemulihan<input readOnly value={recoveryCode} onFocus={event => event.target.select()} /></label>
@@ -158,16 +174,18 @@ export function App() {
       </Dialog>}
     </>
   }
-  return <LockScreen starting={starting} setup={session?.setup ?? false} portfolio={session?.portfolio ?? false} loginUrl={loginUrl} startError={error} unlock={unlock} reload={load} />
+  return <LockScreen starting={starting} setup={session?.setup ?? false} awaitingOwner={session?.awaitingOwner ?? false}
+    legacyPinAllowed={session?.legacyPin ?? !session?.portfolio} loginUrl={loginUrl} startError={error} unlock={unlock} reload={load} />
 }
 
-function LockScreen({ starting, setup, portfolio, loginUrl, startError, unlock, reload }: {
-  starting: boolean; setup: boolean; portfolio: boolean; loginUrl: string; startError: string
+function LockScreen({ starting, setup, awaitingOwner, legacyPinAllowed, loginUrl, startError, unlock, reload }: {
+  starting: boolean; setup: boolean; awaitingOwner: boolean; legacyPinAllowed: boolean; loginUrl: string; startError: string
   unlock: (pin: string, confirm: string, recovery?: string) => Promise<void>; reload: () => Promise<State | null | void>
 }) {
   const [pin, setPin] = useState('')
   const [confirm, setConfirm] = useState('')
   const [recovering, setRecovering] = useState(false)
+  const [legacyPin, setLegacyPin] = useState(false)
   const [recovery, setRecovery] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -175,6 +193,20 @@ function LockScreen({ starting, setup, portfolio, loginUrl, startError, unlock, 
   const confirmField = useRef<HTMLInputElement>(null)
   const pinType = typeof CSS !== 'undefined' && CSS.supports('-webkit-text-security', 'disc') ? 'text' : 'password'
   const needsConfirmation = setup || recovering
+  const useLegacyPin = legacyPinAllowed && legacyPin && !needsConfirmation
+  const pinLimit = useLegacyPin ? 10 : 6
+  const pinPattern = useLegacyPin ? '[0-9]{6,10}' : '[0-9]{6}'
+  const title = starting ? 'Membuka ruang kerja' : awaitingOwner ? 'Akun utama dalam penyiapan' :
+    recovering ? 'Pulihkan PIN' : setup ? 'Buat PIN' : 'Masuk dengan PIN'
+
+  function showRecovery(show: boolean) {
+    setRecovering(show)
+    setLegacyPin(false)
+    setPin('')
+    setConfirm('')
+    setRecovery('')
+    setError('')
+  }
 
   useEffect(() => {
     const screen = screenRef.current
@@ -227,8 +259,8 @@ function LockScreen({ starting, setup, portfolio, loginUrl, startError, unlock, 
   async function submit(event: FormEvent) {
     event.preventDefault()
     if (busy) return
-    if (pin.length < 6 || (needsConfirmation && confirm.length < 6)) {
-      setError('Masukkan PIN 6–10 digit.')
+    if (pin.length < 6 || pin.length > pinLimit || (needsConfirmation && confirm.length !== 6)) {
+      setError(useLegacyPin ? 'Masukkan PIN lama Anda.' : 'Masukkan PIN 6 digit.')
       return
     }
     setError('')
@@ -249,24 +281,28 @@ function LockScreen({ starting, setup, portfolio, loginUrl, startError, unlock, 
       </div>
     </div>
     <div className="lock-card">
-      <div className="lock-context"><LockKeyhole size={15} strokeWidth={1.7} /> {portfolio ? 'Ruang portofolio' : 'Akses pemilik'}</div>
-      <h1>{starting ? 'Membuka ruang kerja' : recovering ? 'Pulihkan PIN' : setup ? 'Buat PIN Anda' : 'Masuk dengan PIN'}</h1>
+      <div className="lock-context"><LockKeyhole size={15} strokeWidth={1.7} /> Akses pemilik</div>
+      <h1>{title}</h1>
       {starting ? <p className="muted">Memeriksa akses…</p> : loginUrl ?
         <><p className="muted">{location.search.includes('login=expired') ? 'Sesi login telah kedaluwarsa. Coba masuk kembali.' : 'Gunakan akun ChatGPT pemilik ruang kerja ini.'}</p><a className="button primary" href={loginUrl === '/api/auth-start' ? loginUrl : nativeSignIn} target="_top">Masuk dengan ChatGPT <ArrowRight size={16} /></a></> :
         startError ? <><ErrorText error={startError} /><button className="button primary" onClick={reload}>Coba lagi</button></> :
+        awaitingOwner ? <div className="lock-form"><p className="muted">Buka browser laptop yang menyimpan dokumen Anda untuk menautkan arsip ke akun utama.</p><button type="button" className="button secondary" onClick={reload}>Periksa lagi</button></div> :
         <form className="lock-form" onSubmit={submit}>
-          {needsConfirmation && <p className="muted">{recovering ? 'Masukkan kode pemulihan untuk membuat PIN baru.' : portfolio ? 'Buat PIN 6–10 digit untuk ruang kerja di browser ini.' : 'Pilih 6–10 digit untuk mengunci ruang kerja ini.'}</p>}
           {recovering && <label>Kode pemulihan<input value={recovery} required maxLength={38} autoComplete="off" spellCheck={false} onChange={event => setRecovery(event.target.value)} /></label>}
-          <label>{recovering ? 'PIN baru' : 'PIN akses'}<input className="pin-entry" type={pinType} inputMode="numeric" enterKeyHint={needsConfirmation ? 'next' : 'go'}
-            autoComplete="off" pattern="[0-9]*" minLength={6} maxLength={10} placeholder="••••••" required value={pin}
-            onChange={event => setPin(event.target.value.replace(/[^0-9]/g, '').slice(0, 10))}
+          <label>{recovering ? 'PIN baru (6 digit)' : useLegacyPin ? 'PIN lama' : 'PIN akses (6 digit)'}<input className="pin-entry" type={pinType} inputMode="numeric" enterKeyHint={needsConfirmation ? 'next' : 'go'}
+            autoComplete="off" pattern={pinPattern} minLength={6} maxLength={pinLimit} placeholder="••••••" required value={pin}
+            onChange={event => setPin(event.target.value.replace(/[^0-9]/g, '').slice(0, pinLimit))}
             onKeyDown={event => { if (needsConfirmation && event.key === 'Enter') { event.preventDefault(); confirmField.current?.focus() } }} /></label>
           {needsConfirmation && <label>Ulangi PIN<input className="pin-entry" ref={confirmField} type={pinType} inputMode="numeric" enterKeyHint="done"
-            autoComplete="off" pattern="[0-9]*" minLength={6} maxLength={10} required value={confirm}
-            onChange={event => setConfirm(event.target.value.replace(/[^0-9]/g, '').slice(0, 10))} /></label>}
+            autoComplete="off" pattern="[0-9]{6}" minLength={6} maxLength={6} placeholder="••••••" required value={confirm}
+            onChange={event => setConfirm(event.target.value.replace(/[^0-9]/g, '').slice(0, 6))} /></label>}
           <ErrorText error={error} />
-          <button className="button primary lock-submit" disabled={busy}>{busy ? 'Memeriksa…' : setup || recovering ? 'Simpan PIN' : 'Buka ruang kerja'}<ArrowRight size={17} aria-hidden="true" /></button>
-          {!setup && <button type="button" className="text-button PIN-reset" disabled={busy} onClick={() => { setRecovering(value => !value); setPin(''); setConfirm(''); setRecovery(''); setError('') }}>{recovering ? 'Kembali ke PIN' : 'Lupa PIN?'}</button>}
+          <button className="button primary lock-submit" disabled={busy}>{busy ? 'Memeriksa…' : needsConfirmation ? 'Simpan PIN' : 'Masuk'}<ArrowRight size={16} aria-hidden="true" /></button>
+          {!setup && <div className="pin-actions">
+            <button type="button" className="text-button PIN-reset" disabled={busy} onClick={() => showRecovery(!recovering)}>{recovering ? 'Kembali ke PIN' : 'Lupa PIN?'}</button>
+            {legacyPinAllowed && !recovering && <button type="button" className="text-button" disabled={busy}
+              onClick={() => { setLegacyPin(value => !value); setPin(''); setError('') }}>{useLegacyPin ? 'PIN 6 digit' : 'PIN lama'}</button>}
+          </div>}
         </form>}
     </div>
     <div className="lock-footer">SatuArah</div>

@@ -23,6 +23,7 @@ export type Profile = {
   logo: string
   marks?: WorkshopMark[]
 }
+export type ProfileChanges = Partial<Omit<Profile, 'name' | 'marks'>>
 export type Customer = { name: string; phone: string; address: string }
 export type Line = { id: string; label: string; detail: string; qty: string; unit: string; price: number }
 export type Signoff = { issuer: string; recipient: string; counterparty: boolean; meterai: boolean; signatureId?: string; stampId?: string }
@@ -45,6 +46,7 @@ export type Action =
   | { type: 'payment'; docId: string; amount: number; method: Method; date: string; note: string }
   | { type: 'reverse'; entryId: string; reason: string }
   | { type: 'profile'; profile: Profile }
+  | { type: 'profile'; changes: ProfileChanges }
   | { type: 'workshop-mark'; kind: MarkKind; name: string; data: string }
 
 export class RuleError extends Error {}
@@ -300,7 +302,7 @@ export function apply(state: State, action: Action, operation: string, stamp = n
   must(action && typeof action.type === 'string' && validId(operation), 'Permintaan tidak valid.')
   const next: State = { ...state, docs: [...state.docs], entries: [...state.entries], serials: { ...state.serials }, revision: state.revision + 1 }
   if (action.type === 'profile') {
-    const p = action.profile
+    const p = 'changes' in action ? { ...state.profile, ...action.changes } : action.profile
     must(p && trim(p.name, 100), 'Nama bengkel wajib diisi.')
     const logo = trim(p.logo, 121_000)
     must(!logo || /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(logo) && logo.length <= 120_000, 'Gunakan logo PNG atau JPEG hingga 90 KB.')

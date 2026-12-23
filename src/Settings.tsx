@@ -1,22 +1,44 @@
 import { useState, type FormEvent } from 'react'
-import { ArrowLeft, Download, Monitor, Moon, Sun } from 'lucide-react'
+import { ArrowLeft, Copy, Download, Monitor, Moon, Sun } from 'lucide-react'
 import { BUSINESS_NAME } from './branding'
-import type { Profile } from './model'
+import type { Profile, ProfileChanges } from './model'
 import { ErrorText } from './ui'
 import type { Theme } from './App'
 import type { Commit } from './Workspace'
 
-export function Settings({ profile, commit, theme, onTheme, onBack, onSaved, onBackup, onLogout }: {
-  profile: Profile; theme: Theme; commit: Commit; onTheme: (theme: Theme) => void; onBack: () => void; onSaved: () => void; onBackup: () => void; onLogout?: () => void
+export function Settings({ profile, commit, theme, onTheme, onBack, onSaved, onBackup, onLogout, sharedAccount, workspaceId }: {
+  profile: Profile; theme: Theme; commit: Commit; onTheme: (theme: Theme) => void; onBack: () => void; onSaved: () => void; onBackup: () => void; onLogout?: () => void; sharedAccount?: boolean; workspaceId?: string
 }) {
-  const [data, setData] = useState(() => ({ ...profile, name: BUSINESS_NAME }))
+  const [changes, setChanges] = useState<ProfileChanges>({})
+  const data = { ...profile, ...changes }
+  const [copied, setCopied] = useState(false)
+  const [idVisible, setIdVisible] = useState(false)
+  const hasChanges = Object.keys(changes).some(key => data[key as keyof ProfileChanges] !== profile[key as keyof ProfileChanges])
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
-  const patch = (field: keyof Profile, value: string) => setData(current => ({ ...current, [field]: value }))
+  const patch = (field: keyof ProfileChanges, value: string) => setChanges(previous => ({ ...previous, [field]: value }))
+  async function copyWorkspaceId() {
+    if (!workspaceId) return
+    try {
+      await navigator.clipboard.writeText(workspaceId)
+      setCopied(true)
+    } catch { setIdVisible(true) }
+  }
   async function submit(event: FormEvent) {
     event.preventDefault()
     setSaving(true); setError('')
-    try { await commit({ type: 'profile', profile: data }); onSaved() }
+    const submitted = changes
+    try {
+      await commit({ type: 'profile', changes: submitted })
+      setChanges(current => {
+        const pending = { ...current }
+        for (const key of Object.keys(submitted) as (keyof ProfileChanges)[]) {
+          if (pending[key] === submitted[key]) delete pending[key]
+        }
+        return pending
+      })
+      onSaved()
+    }
     catch (caught) { setError((caught as Error).message) }
     finally { setSaving(false) }
   }
@@ -60,8 +82,18 @@ export function Settings({ profile, commit, theme, onTheme, onBack, onSaved, onB
       <section className="panel"><h2>Cadangan data</h2><p className="muted">Simpan profil, dokumen, dan riwayat pembayaran dalam satu file JSON.</p>
         <button type="button" className="button secondary backup-button" onClick={onBackup}><Download size={16} /> Unduh cadangan</button>
       </section>
-      <ErrorText error={error} /><button className="button primary settings-save" disabled={saving}>{saving ? 'Menyimpan…' : 'Simpan pengaturan'}</button>
+      <ErrorText error={error} /><button className="button primary settings-save" disabled={saving || !hasChanges}>{saving ? 'Menyimpan…' : 'Simpan pengaturan'}</button>
     </form>
+    {(workspaceId || sharedAccount) && <section className="panel account-settings">
+      <h2>Akses perangkat</h2>
+      {sharedAccount ? <p className="muted">Akun utama aktif. Gunakan PIN yang sama untuk membuka arsip dan pengaturan di perangkat lain.</p> :
+        <>
+          <p className="muted">ID ini menunjuk arsip di perangkat ini untuk ditautkan sebagai akun utama.</p>
+          <button type="button" className="button secondary" onClick={() => void copyWorkspaceId()}><Copy size={15} />{copied ? 'ID tersalin' : 'Salin ID ruang kerja'}</button>
+          <button type="button" className="text-button" aria-expanded={idVisible} onClick={() => setIdVisible(!idVisible)}>{idVisible ? 'Sembunyikan ID' : 'Lihat ID'}</button>
+          {idVisible && <label>ID ruang kerja <input value={workspaceId} readOnly onFocus={event => event.target.select()} /></label>}
+        </>}
+    </section>}
     {onLogout && <section className="panel"><h2>Akun</h2><button type="button" className="button secondary" onClick={onLogout}>Keluar dari akun</button></section>}
   </main>
 }

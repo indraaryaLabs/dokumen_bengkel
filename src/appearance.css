@@ -71,16 +71,17 @@
 .pin-screen > * { width:min(100%,430px); justify-self:center; min-width:0; }
 .lock-top { grid-area:top; display:flex; justify-content:space-between; align-items:center; gap:12px; }
 .lock-top > span:last-child { font-size:.75rem; color:var(--muted); flex-shrink:0; }
-.pin-screen .lock-card { grid-area:card; padding:0; }
+.pin-screen .lock-card { grid-area:card; width:min(100%,275px); padding:0; }
 .pin-screen .lock-footer { grid-area:footer; align-self:end; }
-.lock-card h1 { font-size:clamp(1.9rem,4vw,3.05rem); }
+.pin-screen .lock-card h1 { font-size:clamp(1.75rem,3vw,2.18rem); }
 .lock-card .lock-context { color:var(--muted); }
-.pin-screen .lock-form { margin-top:18px; gap:13px; }
+.pin-screen .lock-form { margin-top:16px; gap:10px; }
 .pin-screen .lock-form > .muted { margin-top:0; }
-.pin-screen .lock-form input { min-height:50px; padding-inline:16px; font-size:max(16px,1rem); }
-.pin-screen .lock-form .pin-entry { font-size:max(16px,1.125rem); }
-.pin-screen .lock-form .lock-submit { min-height:50px; padding-inline:17px; }
-.pin-screen .PIN-reset { min-height:44px; margin-top:-4px; }
+.pin-screen .lock-form input { min-height:46px; padding-inline:16px; font-size:max(16px,1rem); }
+.pin-screen .lock-form .pin-entry { font-size:max(16px,1.19rem); text-align:center; letter-spacing:.4em; padding-left:calc(16px + .4em); }
+.pin-screen .lock-form .lock-submit { min-height:46px; padding-inline:16px; }
+.pin-actions { display:flex; justify-content:space-between; flex-wrap:wrap; margin-block:-3px; gap:5px; }
+.pin-screen .pin-actions .text-button { min-height:44px; padding-inline:1px; }
 .lock-identity {
   grid-area:identity; display:grid; grid-template-columns:minmax(0,1.1fr) minmax(0,1fr); align-items:center;
   gap:12px; height:100px; min-height:0; padding:0 14px; overflow:hidden; border-radius:13px;
@@ -197,3 +198,7 @@
 @media (prefers-reduced-motion:no-preference) {
   .field-trigger,.field-option,.calendar-day { transition:background-color 260ms var(--motion-ease), border-color 260ms var(--motion-ease), color 260ms var(--motion-ease); }
 }
+
+.account-settings { display:grid; justify-items:start; gap:9px; }
+.account-settings label { width:100%; min-width:0; }
+.account-settings input { font:inherit; font-family:var(--mono); }

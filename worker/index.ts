@@ -78,6 +78,7 @@ async function signIn(request: Request, db: Store, owner: string, now: number) {
   const pin = body?.pin
   if (typeof pin !== 'string' || !/^\d{6,10}$/.test(pin)) return json({ error: 'Masukkan PIN 6–10 digit.' }, 400)
   const lock = await readPinLock(db, owner)
+  if ((!lock || typeof body.recovery === 'string') && pin.length !== 6) return json({ error: 'Buat PIN yang terdiri dari 6 digit.' }, 400)
   if (lock && lock.retry_at > now) return json({ error: 'Terlalu banyak percobaan. Coba lagi setelah dua menit.' }, 429)
   const token = hex(crypto.getRandomValues(new Uint8Array(32)))
   const hashedToken = await tokenHash(token)

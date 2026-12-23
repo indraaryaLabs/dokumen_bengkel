@@ -17,7 +17,7 @@ Simpan rekening di Pengaturan. Untuk dokumen lama yang kolom rekeningnya kosong,
 
 Deployment produksi menyimpan draf, dokumen, riwayat pembayaran, profil, dan gambar pengesahan di **Vercel Blob privat**. PDF dan gambar ekspor dibuat saat diminta. Satu ruang portofolio memakai satu arsip JSON dengan batas 1.200.000 karakter. Panjang rincian, jumlah item, dan ukuran gambar menentukan berapa banyak dokumen yang muat.
 
-Browser mengenali ruang melalui cookie pada alamat yang dipakai. PIN membuka arsip pada browser tersebut. Browser lain, profil browser baru, atau perpindahan antara domain utama dan domain bawaan Vercel akan membuka ruang terpisah. Simpan kode pemulihan PIN dan unduh cadangan sebelum menghapus data situs.
+Produksi memakai satu arsip utama untuk laptop dan ponsel setelah ID ruang kerja ditautkan. Pemilik masuk dengan PIN yang sama di setiap perangkat. Setiap perangkat memegang sesi sendiri. Untuk menautkan data dari versi lama, masuk melalui browser yang menyimpan arsip, lalu salin ID dari Pengaturan → Akses perangkat. Administrator memasukkan ID itu sebagai `BENGKEL_OWNER_WORKSPACE_ID` di environment Production dan menerbitkan ulang deployment. ID tersebut menunjuk arsip yang sudah ada. PIN dan kode pemulihan tetap dikelola pemilik.
 
 Ruang kerja terkunci setelah sekitar 30 menit tanpa aktivitas. Peringatan muncul pada dua menit terakhir. Editor menyimpan perubahan otomatis dan mencoba menyelesaikan penyimpanan ketika peringatan muncul. Sesi aktif berlaku maksimal 12 jam, lalu perlu PIN lagi.
 

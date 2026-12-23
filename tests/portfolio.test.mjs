@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { sessionIdleMs, sessionMaxAge } from '../shared/session-policy.ts'
 import { makePortfolio } from '../shared/portfolio.mjs'
+import { digest } from '../shared/auth.mjs'
 import { newDocument } from '../src/model.ts'
 
 test('portofolio menyimpan dokumen per browser dan memvalidasi sesi PIN', async () => {
@@ -18,7 +19,7 @@ test('portofolio menyimpan dokumen per browser dan memvalidasi sesi PIN', async 
       return true
     },
   }
-  const api = makePortfolio(store, () => now)
+  const api = makePortfolio(store, () => now, { allowLegacySetup: true })
   const origin = 'https://portfolio.example'
   function browser() {
     const jar = new Map()
@@ -87,4 +88,75 @@ test('portofolio menyimpan dokumen per browser dan memvalidasi sesi PIN', async 
   assert.equal((await owner('session', { pin: '439620' })).status, 200)
   assert.equal((await owner('logout', {})).status, 200)
   assert.equal((await owner('state')).status, 401)
+})
+
+test('akun utama memakai arsip lama pada dua perangkat dengan sesi PIN terpisah', async () => {
+  let now = 1_798_000_000_000
+  const records = new Map()
+  let revision = 0
+  const store = {
+    async read(key) { return records.has(key) ? structuredClone(records.get(key)) : null },
+    async write(key, value, etag) {
+      if (etag !== records.get(key)?.etag) return false
+      records.set(key, { value: structuredClone(value), etag: String(++revision) })
+      return true
+    },
+  }
+  const local = makePortfolio(store, () => now, { allowLegacySetup: true })
+  const migration = makePortfolio(store, () => now)
+  const laptop = new Map()
+  const phone = new Map()
+  const another = new Map()
+  const request = async (api, jar, path, body, host = 'bengkel.example') => {
+    const site = 'https://' + host
+    const headers = new Headers({ cookie: [...jar].map(([key, value]) => key + '=' + value).join('; ') })
+    if (body !== undefined) { headers.set('origin', site); headers.set('content-type', 'application/json') }
+    const response = await api(new Request(site + '/api/' + path, {
+      method: body === undefined ? 'GET' : 'POST', headers, body: body === undefined ? undefined : JSON.stringify(body),
+    }), path)
+    for (const cookie of response.headers.getSetCookie()) {
+      const [name, value] = cookie.split(';', 1)[0].split('=')
+      jar.set(name, value)
+    }
+    return { status: response.status, data: await response.json() }
+  }
+  const action = (api, jar, data, host) => request(api, jar, 'state', { action: data, operation: crypto.randomUUID() }, host)
+  assert.equal((await request(migration, phone, 'session')).data.awaitingOwner, true)
+  assert.equal((await request(migration, phone, 'session', { pin: '432198', confirm: '432198' })).status, 401)
+  assert.equal(phone.size, 0)
+  await request(local, laptop, 'session')
+  assert.equal((await request(local, laptop, 'session', { pin: '1234567', confirm: '1234567' })).status, 400)
+  assert.equal((await request(local, laptop, 'session', { pin: '432198', confirm: '432198' })).status, 200)
+  const saved = await action(local, laptop, { type: 'profile', changes: { bank: 'Bank Uji', account: '0000123400' } })
+  assert.equal(saved.data.profile.account, '0000123400')
+  const workspace = (await request(migration, laptop, 'session')).data.workspaceId
+  assert.match(workspace, /^[a-f0-9]{64}$/)
+  assert.notEqual(laptop.get('__Host-ilham-device'), workspace)
+
+  // Exercise an existing production record with the original single-session storage shape.
+  const row = records.get('portfolio/' + workspace + '.json')
+  const { sessions, ...legacy } = row.value
+  const [original] = sessions
+  row.value = { ...legacy, session: original.hash, expires: original.expires, idleUntil: original.idleUntil }
+  const shared = makePortfolio(store, () => now, { ownerWorkspaceId: workspace })
+  assert.equal((await request(shared, laptop, 'session')).data.unlocked, true)
+  assert.equal((await request(shared, phone, 'session')).data.setup, false)
+  assert.equal((await request(shared, phone, 'session')).data.workspaceId, undefined)
+  assert.equal((await request(shared, phone, 'state')).status, 401)
+  const phoneHost = 'bengkel-default.vercel.app'
+  assert.equal((await request(shared, phone, 'session', { pin: '432198' }, phoneHost)).status, 200)
+  assert.equal(phone.has('__Host-ilham-device'), false)
+  assert.equal((await request(shared, phone, 'state', undefined, phoneHost)).data.profile.account, '0000123400')
+  await action(shared, phone, { type: 'profile', changes: { address: 'Alamat dari ponsel' } }, phoneHost)
+  const laptopState = await request(shared, laptop, 'state')
+  assert.equal(laptopState.data.profile.address, 'Alamat dari ponsel')
+  assert.equal(laptopState.data.profile.account, '0000123400')
+  await request(shared, phone, 'lock', {}, phoneHost)
+  assert.equal((await request(shared, laptop, 'state')).status, 200)
+  assert.equal((await request(shared, phone, 'state', undefined, phoneHost)).status, 401)
+
+  const unrelated = makePortfolio(store, () => now, { ownerWorkspaceId: await digest('absent workspace') })
+  assert.equal((await request(unrelated, another, 'session')).data.awaitingOwner, true)
+  assert.equal((await request(unrelated, another, 'session', { pin: '432198', confirm: '432198' })).status, 401)
+  assert.equal(records.size, 1)
 })
