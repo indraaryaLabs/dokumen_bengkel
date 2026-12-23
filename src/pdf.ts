@@ -1,6 +1,7 @@
 import { PDFDocument, StandardFonts, rgb, type PDFFont } from 'pdf-lib'
 import { BUSINESS_NAME } from './branding.ts'
-import { documentTemplates } from './document-templates.ts'
+import { composeEditionFive } from './pdf-edition-five.ts'
+import { currentTemplateVersion, documentTemplates } from './document-templates.ts'
 import { balances, formatDate, lineTotal, paperTemplate, paperTitle, rupiah, type Doc, type State } from './model.ts'
 
 const pageSize: [number, number] = [595.28, 841.89]
@@ -52,6 +53,7 @@ function wrap(value: string, max: number, font: PDFFont, size: number) {
 }
 
 export async function documentFile(doc: Doc, state: State) {
+  if (!doc.snapshot || (doc.snapshot.templateVersion ?? 0) >= currentTemplateVersion) return composeEditionFive(doc, state)
   if (doc.snapshot && !doc.snapshot.templateVersion) {
     const legacy = await import('./pdf-legacy.ts')
     return legacy.documentFile(doc, state)
@@ -225,19 +227,19 @@ export async function documentFile(doc: Doc, state: State) {
       const quantities = template ? wrap(quantity, 54, regular, 9) : [quantity]
       const itemHeight = Math.max(names.length * 14 + specs.length * 13, quantities.length * 13)
       if (y - itemHeight < edge + 48 && (!template || itemHeight < height - 2 * edge - 115)) { nextPage(); tableHead() }
-      if (template && y < edge + 43) { nextPage(); tableHead() }
+      if (y < edge + 43) { nextPage(); tableHead() }
       const rowPage = page
       const rowTop = y
       quantities.forEach((quantityLine, index) => right(quantityLine, 348, rowTop - index * 13, 9))
       right(rupiah(item.price), 448, y, 9)
       right(rupiah(lineTotal(item)), width - edge - 8, y, 9, bold)
       for (const name of names) {
-        if (template && y < edge + 26) { nextPage(); tableHead() }
+        if (y < edge + 26) { nextPage(); tableHead() }
         draw(name, edge + 8, y, 10, bold)
         y -= 14
       }
       for (const spec of specs) {
-        if (template && y < edge + 26) { nextPage(); tableHead() }
+        if (y < edge + 26) { nextPage(); tableHead() }
         draw(spec, edge + 8, y, 9, regular, muted)
         y -= 13
       }

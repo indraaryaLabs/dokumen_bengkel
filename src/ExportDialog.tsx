@@ -6,7 +6,7 @@ import { Dialog, ErrorText } from './ui'
 type Format = 'pdf' | 'png' | 'jpg'
 const formats = [
   { id: 'pdf', label: 'PDF', description: 'Seluruh halaman A4', icon: FileText },
-  { id: 'png', label: 'PNG', description: 'Gambar tanpa kompresi lossy', icon: Image },
+  { id: 'png', label: 'PNG', description: 'Gambar tajam', icon: Image },
   { id: 'jpg', label: 'JPG', description: 'File ringan untuk chat', icon: Image },
 ] as const
 
@@ -14,16 +14,17 @@ export function ExportDialog({ source, onClose }: { source: File; onClose: () =>
   const [format, setFormat] = useState<Format>('pdf')
   const [page, setPage] = useState(1)
   const [pages, setPages] = useState(0)
-  const [asset, setAsset] = useState<{ url: string; file: File } | null>(null)
+  const [prepared, setPrepared] = useState<{ url: string; file: File; format: Format; page: number; source: File } | null>(null)
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
   const pdf = useRef<Promise<PDFDocumentLoadingTask> | null>(null)
+  const asset = prepared?.format === format && prepared.page === page && prepared.source === source ? prepared : null
 
   useEffect(() => () => { void pdf.current?.then(task => task.destroy()).catch(() => undefined) }, [])
   useEffect(() => {
     let active = true
     let url = ''
-    setAsset(null)
+    setPrepared(null)
     setError('')
     async function prepare() {
       let file = source
@@ -38,10 +39,10 @@ export function ExportDialog({ source, onClose }: { source: File; onClose: () =>
       }
       if (!active) return
       url = URL.createObjectURL(file)
-      setAsset({ url, file })
+      setPrepared({ url, file, format, page, source })
     }
     void prepare().catch(caught => { if (active) setError((caught as Error).message || 'Ekspor belum bisa disiapkan.') })
-    return () => { active = false; if (url) URL.revokeObjectURL(url) }
+    return () => { active = false; if (url) window.setTimeout(() => URL.revokeObjectURL(url), 30_000) }
   }, [format, page, source, attempt])
 
   async function share() {
@@ -53,7 +54,7 @@ export function ExportDialog({ source, onClose }: { source: File; onClose: () =>
   return <Dialog title="Ekspor dokumen" onClose={onClose} className="export-dialog">
     <div className="export-choices" role="group" aria-label="Format ekspor">
       {formats.map(({ id, label, description, icon: Icon }) =>
-        <button key={id} type="button" aria-pressed={id === format} onClick={() => { setFormat(id); setPage(1) }}>
+        <button key={id} type="button" aria-pressed={id === format} onClick={() => { setFormat(id); setPage(1); setError('') }}>
           <Icon size={18} aria-hidden="true" /><strong>{label}</strong><small>{description}</small>
         </button>)}
     </div>

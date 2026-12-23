@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { ArrowLeft, Check, Copy, Download, Ellipsis, FilePenLine, FilePlus2, Link2, MessageCircle, Share2, Wallet } from 'lucide-react'
 import { activeInvoice, balances, currentPaid, formatDate, ledgerEntries, normalizedPhone, paperTemplate, paperTitle, paymentMethods, rupiah, today, type Doc, type Method, type State } from './model'
 import { Dialog, ErrorText, KindIcon, Status } from './ui'
-import { documentTemplates } from './document-templates'
+import { templateStyle } from './document-templates'
 import { ExportDialog } from './ExportDialog'
 import { DocumentPaper } from './DocumentPaper'
 import { nextDocument } from './ledger'
@@ -41,7 +41,6 @@ export function DocumentView({ doc, state, commit, onBack, onDuplicate, onRevise
   const balanceDocument = showBalance ? nextDocument(state, doc, 'balance') : undefined
   const receiptDocument = showReceipt ? nextDocument(state, doc, 'receipt') : undefined
   const invoiceDocument = canConvert ? nextDocument(state, doc, 'invoice') : undefined
-  const primary = canPay && doc.kind === 'invoice' ? 'payment' : showReceipt ? 'receipt' : canConvert ? 'invoice' : 'share'
 
   useEffect(() => {
     let active = true
@@ -86,11 +85,8 @@ export function DocumentView({ doc, state, commit, onBack, onDuplicate, onRevise
       <div className="detail-identity"><div className="detail-kicker"><span className="ref">{doc.number}</span><Status doc={doc} state={state} /></div><h1>{doc.title}</h1><p className="muted">{doc.customer.name} · {paperTitle(doc)}</p></div>
       <div className="detail-buttons">
         <button className="icon-btn outline" onClick={() => setOptions(true)} aria-label="Aksi lainnya"><Ellipsis size={20} /></button>
-        {primary !== 'share' && <button className="button secondary detail-share" aria-label="Bagikan PDF" onClick={share} disabled={!shareReady}><Share2 size={16} /> <span>Bagikan PDF</span></button>}
-        {primary === 'share' && <button className="button primary" onClick={share} disabled={!shareReady}><Share2 size={16} /> Bagikan PDF</button>}
-        {primary === 'payment' && <button className="button primary" onClick={() => setPayment(true)}><Wallet size={16} /> Catat pembayaran</button>}
-        {primary === 'receipt' && <button className="button primary" onClick={() => onCreate('receipt')}><Check size={16} /> {receiptDocument?.issuedAt ? 'Buka bukti lunas' : 'Buat bukti lunas'}</button>}
-        {primary === 'invoice' && <button className="button primary" onClick={onInvoice}><FilePlus2 size={16} /> {invoiceDocument?.issuedAt ? 'Buka invoice' : invoiceDocument ? 'Lanjutkan invoice' : 'Buat invoice'}</button>}
+        {canPay && <button className="button secondary detail-pay-mobile" onClick={() => setPayment(true)}><Wallet size={16} /> Catat bayar</button>}
+        <button className="button primary" onClick={() => setExporting(true)} disabled={!shareReady}><Download size={17} /> Ekspor</button>
       </div>
     </div>
     <ErrorText error={pdfError} />
@@ -103,9 +99,11 @@ export function DocumentView({ doc, state, commit, onBack, onDuplicate, onRevise
             <div><dt>Nilai dokumen</dt><dd className="num">{rupiah(balances(doc, state).total)}</dd></div>
             <div><dt>Sudah diterima</dt><dd className="num">{rupiah(paid)}</dd></div>
           </dl>
-          {(showBalance || canPay && doc.kind === 'estimate') && <div className="payment-links">
+          {(showBalance || canPay || showReceipt || canConvert) && <div className="payment-links">
             {showBalance && <button className="text-button" onClick={() => onCreate('balance')}><FilePlus2 size={17} /> {balanceDocument?.issuedAt ? 'Buka tagihan sisa' : 'Buat tagihan sisa'}</button>}
-            {canPay && doc.kind === 'estimate' && <button className="text-button" onClick={() => setPayment(true)}><Wallet size={17} /> Catat DP</button>}
+            {canPay && <button className="button secondary ledger-pay-action" onClick={() => setPayment(true)}><Wallet size={17} /> {doc.kind === 'estimate' ? 'Catat uang muka' : 'Catat pembayaran'}</button>}
+            {showReceipt && <button className="button secondary" onClick={() => onCreate('receipt')}><Check size={16} /> {receiptDocument?.issuedAt ? 'Buka bukti lunas' : 'Buat bukti lunas'}</button>}
+            {canConvert && <button className="button secondary" onClick={onInvoice}><FilePlus2 size={16} /> {invoiceDocument?.issuedAt ? 'Buka invoice' : invoiceDocument ? 'Lanjutkan invoice' : 'Buat invoice'}</button>}
           </div>}
         </section>}
         {!!history.length && showLedger && <section className="detail-section">
@@ -121,10 +119,10 @@ export function DocumentView({ doc, state, commit, onBack, onDuplicate, onRevise
           </button>)}</div>
         </section>}
       </aside>
-      <div className="detail-paper"><div className="preview-label"><span>{template ? documentTemplates[template].name : doc.snapshot?.templateVersion ? 'Dokumen terbit' : 'Isi dokumen · format lama'}</span><span className="ref">PDF / A4</span></div><DocumentPaper doc={doc} state={state} /></div>
+      <div className="detail-paper"><div className="preview-label"><span>{template ? templateStyle(template, doc.snapshot?.templateVersion ?? 0).name : doc.snapshot?.templateVersion ? 'Dokumen terbit' : 'Isi dokumen · format lama'}</span><span className="ref">PDF / A4</span></div><DocumentPaper doc={doc} state={state} /></div>
     </div>
     {options && <Dialog title="Aksi dokumen" onClose={() => setOptions(false)}><div className="choices">
-      <button className="choice" onClick={() => { setOptions(false); setExporting(true) }} disabled={!file}><Download size={18} /> <span><strong>Ekspor dokumen</strong><small>PDF, PNG, atau JPG</small></span></button>
+      <button className="choice" onClick={() => { setOptions(false); void share() }} disabled={!file}><Share2 size={18} /> <strong>Bagikan PDF</strong></button>
       <button className="choice" onClick={() => { setOptions(false); onDuplicate() }}><Copy size={18} /> <strong>Duplikasi sebagai draf</strong></button>
       {!doc.supersededBy && doc.kind !== 'note' && <button className="choice" onClick={() => { setOptions(false); onRevise() }}><FilePenLine size={18} /> <strong>Buat revisi</strong></button>}
     </div></Dialog>}

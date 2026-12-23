@@ -1,5 +1,5 @@
 import { BUSINESS_NAME } from './branding.ts'
-import { defaultDocumentTemplate, normalizeTemplate, type DocumentTemplate } from './document-templates.ts'
+import { currentTemplateVersion, defaultDocumentTemplate, normalizeTemplate, type DocumentTemplate } from './document-templates.ts'
 
 export const documentKinds = {
   estimate: { label: 'Estimasi Harga', short: 'Estimasi', prefix: 'EST', description: 'Penawaran sebelum pekerjaan dimulai.' },
@@ -203,11 +203,11 @@ function cleanDoc(state: State, input: Doc, old: Doc | undefined, stamp: string)
   }
 }
 
-function validateIssue(doc: Doc, state: State) {
-  must(doc.title && doc.customer.name, 'Isi judul pekerjaan dan nama pelanggan.')
+export function validateIssue(doc: Doc, state: State) {
+  must(doc.title.trim() && doc.customer.name.trim(), 'Isi judul pekerjaan dan nama pelanggan.')
   must(!doc.due || doc.due >= doc.date, 'Tanggal jatuh tempo atau masa berlaku harus sama atau setelah tanggal dokumen.')
   if (doc.kind === 'estimate' || doc.kind === 'invoice' || doc.kind === 'note') {
-    must(doc.lines.length && doc.lines.every(line => line.label && /^\d{1,6}([.,]\d{1,3})?$/.test(line.qty) &&
+    must(doc.lines.length && doc.lines.every(line => line.label.trim() && /^\d{1,6}([.,]\d{1,3})?$/.test(line.qty) &&
       Number(line.qty.replace(',', '.')) > 0 && Number(line.qty.replace(',', '.')) <= 100_000), 'Isi nama dan jumlah yang valid pada setiap item.')
     const total = docTotal(doc)
     must(total > 0 && total <= MAX_MONEY, 'Total pekerjaan harus lebih dari Rp0 dan masih dalam rentang nominal.')
@@ -258,7 +258,7 @@ export function apply(state: State, action: Action, operation: string, stamp = n
         next.entries.push({ id: operation, ledger: doc.ledger, amount: docTotal(doc), date: doc.date,
           method: doc.method, note: 'Pembayaran nota', reverses: '' })
       }
-      doc.snapshot = { ...balances(doc, next), templateVersion: 4, template: doc.template }
+      doc.snapshot = { ...balances(doc, next), templateVersion: currentTemplateVersion, template: doc.template }
       if (doc.revises) next.docs = next.docs.map(item => item.id === doc.revises ? { ...item, supersededBy: doc.id } : item)
     }
     next.docs = [doc, ...next.docs.filter(item => item.id !== doc.id)]

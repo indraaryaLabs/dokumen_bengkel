@@ -30,3 +30,17 @@ export function normalizeTemplate(value: unknown): DocumentTemplate {
     ? value as DocumentTemplate
     : defaultDocumentTemplate
 }
+
+export const currentTemplateVersion = 5
+
+export const printEditions = {
+  standar: { name: 'Arsip', description: 'Nomor, judul, dan jumlah dalam satu hierarki.', ink: '#172623', muted: '#4c5f57', accent: '#2b5141', rule: '#ccd8d0', fill: '#eef2ee' },
+  presisi: { name: 'Lembar Teknik', description: 'Nomor berhuruf mono dan kolom satuan yang tegas.', ink: '#222526', muted: '#525b5d', accent: '#445e62', rule: '#c2ced0', fill: '#eaf0f0' },
+  klasik: { name: 'Surat', description: 'Komposisi surat dengan judul serif dan garis halus.', ink: '#2b221b', muted: '#69594a', accent: '#72432c', rule: '#d4c4b3', fill: '#f6eee5' },
+  bingkai: { name: 'Register', description: 'Data penerima di kolom samping dengan kop seperti buku kerja.', ink: '#182925', muted: '#52645d', accent: '#2f5144', rule: '#b9cdc2', fill: '#e7efea' },
+  kontras: { name: 'Kop Gelap', description: 'Kop arang dan ringkasan pembayaran yang menonjol.', ink: '#201e21', muted: '#5e585e', accent: '#2b292d', rule: '#d2cbd3', fill: '#f0ecf0' },
+} as const
+
+export function templateStyle(id: DocumentTemplate, edition: number) {
+  return edition >= currentTemplateVersion ? printEditions[id] : documentTemplates[id]
+}

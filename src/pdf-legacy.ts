@@ -128,12 +128,18 @@ export async function documentFile(doc: Doc, state: State) {
     for (const item of doc.lines) {
       const names = wrap(item.label, 226, bold, 10)
       const specs = item.detail ? wrap(item.detail, 226, regular, 9) : []
-      if (y - names.length * 14 - specs.length * 13 < edge + 48) { nextPage(); tableHead() }
+      if (y - names.length * 14 - specs.length * 13 < edge + 48 && (y < edge + 100 || names.length * 14 + specs.length * 13 < height - 2 * edge - 110)) { nextPage(); tableHead() }
       right(item.qty + ' ' + item.unit, 348, y, 9)
       right(rupiah(item.price), 448, y, 9)
       right(rupiah(lineTotal(item)), width - edge - 8, y, 9, bold)
-      for (const name of names) { draw(name, edge + 8, y, 10, bold); y -= 14 }
-      for (const spec of specs) { draw(spec, edge + 8, y, 9, regular, muted); y -= 13 }
+      for (const name of names) {
+        if (y < edge + 26) { nextPage(); tableHead() }
+        draw(name, edge + 8, y, 10, bold); y -= 14
+      }
+      for (const spec of specs) {
+        if (y < edge + 26) { nextPage(); tableHead() }
+        draw(spec, edge + 8, y, 9, regular, muted); y -= 13
+      }
       line(y + 5)
       y -= 13
     }

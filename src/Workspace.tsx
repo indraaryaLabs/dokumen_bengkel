@@ -39,6 +39,7 @@ export function Workspace({ state, commit, theme, onTheme, onLock, onLogout, ref
   const [kindFilter, setKindFilter] = useState<Kind | ''>('')
   const [toast, setToast] = useState('')
   const navEpoch = useRef(0)
+  const scrollPositions = useRef({ list: 0, payments: 0 })
   const [returnSection, setReturnSection] = useState<'list' | 'payments'>('list')
   const exitEditor = useRef<(() => Promise<Doc>) | null>(null)
   const registerExit = useCallback((save: (() => Promise<Doc>) | null) => { exitEditor.current = save }, [])
@@ -51,11 +52,16 @@ export function Workspace({ state, commit, theme, onTheme, onLock, onLogout, ref
       if (screen.type === 'editor') {
         try { await exitEditor.current?.() }
         catch {
-          if (navigation === navEpoch.current) history.replaceState(null, '', '#dokumen/' + screen.doc.id)
+          if (navigation === navEpoch.current) history.replaceState(history.state, '', '#dokumen/' + screen.doc.id)
           return
         }
       }
-      if (navigation === navEpoch.current) changeView(() => setScreen(next))
+      if (navigation === navEpoch.current) changeView(() => {
+        setScreen(next)
+        if (next.type === 'list' || next.type === 'payments') {
+          window.scrollTo({ top: scrollPositions.current[next.type], behavior: 'instant' })
+        }
+      })
     }
     window.addEventListener('hashchange', change)
     return () => window.removeEventListener('hashchange', change)
@@ -66,14 +72,20 @@ export function Workspace({ state, commit, theme, onTheme, onLock, onLogout, ref
     return () => window.clearTimeout(timer)
   }, [toast])
 
-  function navigate(next: Screen) {
+  function navigate(next: Screen, replace = false) {
     navEpoch.current += 1
+    if (screen.type === 'list' || screen.type === 'payments') scrollPositions.current[screen.type] = window.scrollY
     const hash = next.type === 'settings' ? '#pengaturan' : next.type === 'payments' ? '#pembayaran' :
       next.type === 'detail' ? '#dokumen/' + next.id : next.type === 'editor' ? '#dokumen/' + next.doc.id : ''
     changeView(() => {
-      if (location.hash !== hash) history.pushState(null, '', location.pathname + location.search + hash)
+      if (location.hash !== hash) {
+        const url = location.pathname + location.search + hash
+        if (replace) history.replaceState(history.state, '', url)
+        else history.pushState({ workspaceBack: screen.type === 'list' || screen.type === 'payments' ? screen.type : null }, '', url)
+      }
       setScreen(next)
-      window.scrollTo({ top: 0, behavior: 'instant' })
+      const top = next.type === 'list' || next.type === 'payments' ? scrollPositions.current[next.type] : 0
+      window.scrollTo({ top, behavior: 'instant' })
     })
   }
   async function section(type: Section) {
@@ -93,14 +105,17 @@ export function Workspace({ state, commit, theme, onTheme, onLock, onLogout, ref
     finally { setSessionBusy(false) }
   }
   const list = () => navigate({ type: 'list' })
-  const back = () => navigate({ type: returnSection })
+  const back = () => {
+    if (history.state?.workspaceBack === returnSection) history.back()
+    else navigate({ type: returnSection }, true)
+  }
   const backLabel = returnSection === 'payments' ? 'Pembayaran' : 'Dokumen'
   function edit(doc: Doc) { navigate({ type: 'editor', doc }) }
   function open(doc: Doc) {
     if (screen.type === 'list' || screen.type === 'payments') setReturnSection(screen.type)
     doc.issuedAt ? navigate({ type: 'detail', id: doc.id }) : edit(doc)
   }
-  function issued(doc: Doc) { open(doc); setToast(documentKinds[doc.kind].label + ' telah terbit.') }
+  function issued(doc: Doc) { navigate({ type: 'detail', id: doc.id }, true); setToast(documentKinds[doc.kind].label + ' telah terbit.') }
   function createRelated(doc: Doc, kind: 'invoice' | 'balance' | 'receipt') {
     const existing = nextDocument(state, doc, kind)
     existing ? open(existing) : edit(createFrom(doc, kind))
@@ -132,7 +147,11 @@ export function Workspace({ state, commit, theme, onTheme, onLock, onLogout, ref
     screen.type === 'settings' ? 'settings' : 'list'
 
   function reset() { setSearch(''); setFilter('Semua'); setKindFilter('') }
-  function newDraft(kind: Kind) { setChooser(false); setReturnSection('list'); edit(newDocument(kind)) }
+  function newDraft(kind: Kind) {
+    setChooser(false)
+    setReturnSection(screen.type === 'payments' ? 'payments' : 'list')
+    edit(newDocument(kind))
+  }
   function exportCsv() {
     const value = (input: string | number) => {
       const cell = String(input)
@@ -154,7 +173,7 @@ export function Workspace({ state, commit, theme, onTheme, onLock, onLogout, ref
     setTimeout(() => URL.revokeObjectURL(url), 30_000)
   }
 
-  return <div className={'app-frame ' + (screen.type === 'editor' ? 'editing' : '')}>
+  return <div className={'app-frame ' + (screen.type === 'editor' ? 'editing' : screen.type === 'detail' ? 'viewing-document' : '')}>
     <header className="masthead">
       <div className="masthead-inner">
         <button className="brand-link" onClick={() => void section('list')}><Brand /></button>

@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { PDFDocument } from 'pdf-lib'
+import { PDFDocument, StandardFonts } from 'pdf-lib'
 import { apply, balances, cleanState, createFrom, defaultProfile, docTotal, newDocument, newLine, paperTemplate, statusFor, today } from '../src/model.ts'
-import { documentTemplates, templateChoices } from '../src/document-templates.ts'
+import { currentTemplateVersion, documentTemplates, printEditions, templateChoices } from '../src/document-templates.ts'
 import { BUSINESS_NAME } from '../src/branding.ts'
 import { documentFile } from '../src/pdf.ts'
+import { wrapPdfText } from '../src/pdf-text.ts'
 import { filterArchive, invoiceQueue, nextDocument } from '../src/ledger.ts'
 import { localDatabase } from '../scripts/local-database.mjs'
 import worker from '../dist/server/index.js'
@@ -46,7 +47,7 @@ test('DP dari estimasi dibawa ke satu invoice dan dokumen sisa dibekukan saat di
   const receipt = state.docs[0]
   assert.equal(receipt.snapshot.paid, 12_500_000)
   assert.equal(receipt.snapshot.history.length, 2)
-  assert.equal(receipt.snapshot.templateVersion, 4)
+  assert.equal(receipt.snapshot.templateVersion, currentTemplateVersion)
   assert.equal(invoiceQueue(state).length, 0)
   assert.equal(nextDocument(state, invoice, 'receipt')?.id, receipt.id)
   assert.throws(() => issue(state, createFrom(invoice, 'receipt')), /sudah terbit/)
@@ -112,16 +113,30 @@ test('lima template tersimpan pada draf, diterbitkan ke PDF A4, dan dibekukan di
     assert.equal(paperTemplate({ ...invoice, template: 'invalid' }), template)
     assert.equal(createFrom(invoice, 'invoice', true).template, template)
     const pdf = await PDFDocument.load(await (await documentFile(invoice, issued)).arrayBuffer())
-    assert.equal(pdf.getKeywords(), documentTemplates[template].name)
+    assert.equal(pdf.getKeywords(), printEditions[template].name)
     assert.equal(pdf.getPageCount(), 1)
     assert.deepEqual(Object.values(pdf.getPage(0).getSize()).map(Math.round), [595, 842])
     const archived = { ...invoice, snapshot: { ...invoice.snapshot, templateVersion: 2 } }
     assert.equal(paperTemplate(archived), null)
     const previous = await PDFDocument.load(await (await documentFile(archived, issued)).arrayBuffer())
     assert.equal(previous.getKeywords(), undefined)
+    const editionFour = { ...invoice, snapshot: { ...invoice.snapshot, templateVersion: 4 } }
+    const editionFourPdf = await PDFDocument.load(await (await documentFile(editionFour, issued)).arrayBuffer())
+    assert.equal(editionFourPdf.getKeywords(), documentTemplates[template].name)
   }
   const invalid = issue(initial, { ...sample('invoice'), template: '__proto__' })
   assert.equal(invalid.docs[0].snapshot.template, 'standar')
+})
+
+test('pemenggalan PDF mempertahankan seluruh karakter nama barang dan kode tanpa spasi', async () => {
+  const pdf = await PDFDocument.create()
+  const font = await pdf.embedFont(StandardFonts.HelveticaBold)
+  const code = ('WWX-Ø32').repeat(21)
+  const label = 'Dudukan pompa penggerak bagian kiri ' + code + ' pelat akhir'
+  const lines = wrapPdfText(label, 273, font, 10.5)
+  assert.ok(lines.length > 3)
+  for (const line of lines) assert.ok(font.widthOfTextAtSize(line, 10.5) <= 273)
+  assert.equal(lines.join('').replace(/\s/g, ''), label.replace(/\s/g, ''))
 })
 
 test('item dengan spesifikasi panjang dapat berlanjut ke halaman berikutnya', async () => {

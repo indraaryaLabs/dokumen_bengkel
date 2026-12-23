@@ -1,12 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowLeft, ArrowRight, ChevronDown, CircleCheck, Ellipsis, Eye, LayoutTemplate, PencilLine, Plus, Trash2 } from 'lucide-react'
-import { balances, documentKinds, lineTotal, MAX_MONEY, newLine, paperTemplate, paperTitle, paymentMethods, rupiah, units, type Customer, type Doc, type Line, type Method, type State } from './model'
-import { BUSINESS_NAME } from './branding'
+import { ArrowLeft, ArrowRight, ChevronDown, CircleCheck, Ellipsis, Check, LayoutTemplate, PencilLine, Plus, Trash2 } from 'lucide-react'
+import { balances, documentKinds, lineTotal, MAX_MONEY, newLine, paperTemplate, paperTitle, paymentMethods, rupiah, units, validateIssue, type Customer, type Doc, type Line, type Method, type State } from './model'
 import { Dialog, ErrorText } from './ui'
 import { DocumentPaper } from './DocumentPaper'
-import { DraftPdf } from './DraftPdf'
+import { DraftExport } from './DraftPdf'
 import { TemplatePicker } from './TemplatePicker'
-import { defaultDocumentTemplate, documentTemplates, type DocumentTemplate } from './document-templates'
+import { defaultDocumentTemplate, printEditions, type DocumentTemplate } from './document-templates'
 import type { Commit } from './Workspace'
 import { changeView } from './motion'
 
@@ -23,7 +22,7 @@ export function Editor({ initial, state, customers, savedLines, commit, onBack, 
   registerExit: (save: (() => Promise<Doc>) | null) => void; backLabel: string
 }) {
   const [doc, setDoc] = useState(initial)
-  const [preview, setPreview] = useState(false)
+  const [preview, setPreview] = useState(() => location.hash.endsWith('/tinjau'))
   const [notice, setNotice] = useState(initial.version ? 'Draf tersimpan' : '')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -62,25 +61,36 @@ export function Editor({ initial, state, customers, savedLines, commit, onBack, 
   }, [doc.lines, preview])
 
   function showPreview(next: boolean) {
-    if (next !== preview) changeView(() => setPreview(next), '.editor-grid', 760)
+    if (next === preview) return
+    const suffix = next ? '/tinjau' : ''
+    history.replaceState(history.state, '', location.pathname + location.search + '#dokumen/' + current.current.id + suffix)
+    changeView(() => {
+      setPreview(next)
+      window.scrollTo({ top: 0, behavior: 'instant' })
+    }, '.editor-grid', 590)
+    requestAnimationFrame(() => document.getElementById(next ? 'review-title' : 'editor-title')?.focus({ preventScroll: true }))
   }
 
   function useTemplate(template: DocumentTemplate) {
     changeView(() => {
       if (template !== paperTemplate(current.current)) write({ template })
-      setPreview(true)
       setChoosingTemplate(false)
-    }, '.editor-grid', 1080)
+    }, preview ? '.editor-preview' : '.template-control', 490)
   }
 
-  function submit() {
+  async function submit() {
     if (busy || !form.current) return
-    if (!form.current.checkValidity()) {
-      setPreview(false)
-      requestAnimationFrame(() => form.current?.reportValidity())
-      return
-    }
-    void issue()
+    if (preview) { await issue(); return }
+    if (!form.current.reportValidity()) return
+    setBusy(true); setError('')
+    try {
+      validateIssue(current.current, state)
+      await persist()
+      showPreview(true)
+    } catch (caught) {
+      setError((caught as Error).message)
+      requestAnimationFrame(() => document.getElementById('editor-error')?.focus({ preventScroll: true }))
+    } finally { setBusy(false) }
   }
 
   function addLine() {
@@ -140,6 +150,7 @@ export function Editor({ initial, state, customers, savedLines, commit, onBack, 
   }
 
   async function leave() {
+    if (preview) { showPreview(false); return }
     try { await persist(); onBack() } catch { /* Error is visible in the editor. */ }
   }
   async function issue() {
@@ -153,7 +164,7 @@ export function Editor({ initial, state, customers, savedLines, commit, onBack, 
       onIssued(issued)
     } catch (caught) {
       setError((caught as Error).message)
-      setPreview(false)
+      showPreview(false)
       requestAnimationFrame(() => document.getElementById('editor-error')?.focus())
     } finally { setBusy(false) }
   }
@@ -180,30 +191,26 @@ export function Editor({ initial, state, customers, savedLines, commit, onBack, 
   const isSettlement = doc.kind === 'balance' || doc.kind === 'receipt'
   const header = paperTitle(doc)
   const template = paperTemplate(doc) ?? defaultDocumentTemplate
+  const shortName = documentKinds[doc.kind].short.toLowerCase()
   const knownInvoices = state.docs.filter(item => item.kind === 'invoice' && item.issuedAt && !item.supersededBy)
 
   return <main className="content editor-page">
     <header className="editor-heading">
       <div className="editor-topline">
-        <button className="back" onClick={leave}><ArrowLeft size={17} /> {backLabel}</button>
+        <button className="back" onClick={leave}><ArrowLeft size={17} /> {preview ? 'Edit draf' : backLabel}</button>
         <div className="editor-status"><span className="muted saved-note" role="status">{notice === 'Draf tersimpan' && <CircleCheck size={16} />}{notice || 'Draf baru'}</span><button type="button" className="icon-btn" aria-label="Opsi draf" onClick={() => setDraftMenu(true)}><Ellipsis size={20} /></button></div>
       </div>
       <div className="editor-tools">
-        <div className="editor-switch" role="group" aria-label="Mode editor">
-          <button type="button" aria-pressed={!preview} onClick={() => showPreview(false)}><PencilLine size={15} /> Edit dokumen</button>
-          <button type="button" aria-pressed={preview} onClick={() => showPreview(true)}><Eye size={16} /> Pratinjau PDF</button>
-        </div>
-        <button type="button" className="template-control" onClick={() => setChoosingTemplate(true)} aria-label={'Pilih template, saat ini ' + documentTemplates[template].name} aria-haspopup="dialog"><LayoutTemplate size={16} /><span>{documentTemplates[template].name}</span><ChevronDown size={13} /></button>
+        {preview ? <div><h1 tabIndex={-1} id="review-title">Tinjau {shortName}</h1></div>
+          : <div><h1 tabIndex={-1} id="editor-title">{doc.revises ? 'Revisi ' + shortName : 'Buat ' + shortName}</h1></div>}
+        <button type="button" className="template-control" onClick={() => setChoosingTemplate(true)} aria-label={'Pilih template, saat ini ' + printEditions[template].name} aria-haspopup="dialog">
+          <LayoutTemplate size={16} /><span>{printEditions[template].name}</span><ChevronDown size={13} />
+        </button>
       </div>
     </header>
     <div className="editor-grid">
       <form className="editor-form" id="document-editor" ref={form} hidden={preview} noValidate
-        onKeyDown={event => { if (event.key === 'Enter' && event.target instanceof HTMLInputElement && !event.nativeEvent.isComposing) event.preventDefault() }}
-        onSubmit={event => { event.preventDefault(); submit() }}>
-        <div className="editor-document-title">
-          <div><span className="editor-issuer">{BUSINESS_NAME}</span><h1>{header}</h1></div>
-          {doc.revises && <span className="editor-draft">Revisi</span>}
-        </div>
+        onSubmit={event => { event.preventDefault(); void submit() }}>
         {isSettlement && !doc.revises && <section className="form-section">
           <h2>Referensi transaksi</h2>
           <label>Invoice sumber<select value={doc.source} onChange={event => {
@@ -217,12 +224,12 @@ export function Editor({ initial, state, customers, savedLines, commit, onBack, 
             {doc.kind === 'receipt' && <label>Metode pembayaran<select value={doc.method} onChange={event => write({ method: event.target.value as Method })}>{paymentMethods.map(method => <option key={method}>{method}</option>)}</select></label>}
           </div>}
         </section>}
-        <div className="editor-subject"><label><span className="sr-only">Judul pekerjaan</span>
-          <input required maxLength={200} value={doc.title} onChange={event => write({ title: event.target.value })} placeholder="Tulis judul pekerjaan" />
+        <div className="editor-subject"><label><span>Judul pekerjaan</span>
+          <input required maxLength={200} value={doc.title} onChange={event => write({ title: event.target.value })} placeholder="Mis. Fabrikasi dudukan pompa" />
         </label></div>
         <section className="form-section invoice-identity" aria-label="Pelanggan dan tanggal">
           <div className="editor-recipient">
-            <div className="section-heading"><h2>Pelanggan</h2>{customers.length > 0 && <button type="button" className="text-button" onClick={() => setPicking('customer')}>Pilih pelanggan</button>}</div>
+            <div className="section-heading"><h2>Pelanggan</h2>{customers.length > 0 && <button type="button" className="text-button" onClick={() => setPicking('customer')}>Dari arsip</button>}</div>
             <label className="recipient-name"><span className="sr-only">Nama pelanggan</span><input required maxLength={150} value={doc.customer.name} onChange={event => customerField('name', event.target.value)} placeholder="Nama pelanggan atau perusahaan" /></label>
             <details className="expander" open={initial.customer.phone || initial.customer.address ? true : undefined}>
               <summary>Kontak &amp; alamat<ChevronDown size={16} /></summary>
@@ -240,11 +247,11 @@ export function Editor({ initial, state, customers, savedLines, commit, onBack, 
           </div>
         </section>
         {!isSettlement && <section className="form-section items-panel">
-          <div className="section-heading"><h2>Rincian pekerjaan</h2>{savedLines.length > 0 && <button type="button" className="text-button" disabled={doc.lines.length >= 100} onClick={() => setPicking('item')}>Pilih item lama</button>}</div>
+          <div className="section-heading"><h2>Item tagihan</h2>{savedLines.length > 0 && <button type="button" className="text-button" disabled={doc.lines.length >= 100} onClick={() => setPicking('item')}>Pilih item lama</button>}</div>
           <div className="editor-item-list">
             <div className="editor-table-head" aria-hidden="true"><span>Uraian</span><span>Jumlah</span><span>Satuan</span><span>Harga satuan</span><span>Subtotal</span><span /></div>
             {doc.lines.map((line, index) => <fieldset className="editor-line" key={line.id} aria-label={'Item ' + (index + 1)}>
-              <label className="editor-line-name"><span>Jasa atau barang</span><input id={'item-' + line.id} required placeholder="Nama pekerjaan atau barang" maxLength={200} value={line.label} onChange={event => patchLine(line.id, { label: event.target.value })} /></label>
+              <label className="editor-line-name"><span>Jasa atau barang</span><textarea id={'item-' + line.id} rows={1} required placeholder="Nama jasa atau barang" maxLength={200} value={line.label} onChange={event => patchLine(line.id, { label: event.target.value.replace(/\r?\n/g, ' ') })} /></label>
               <label className="editor-line-qty"><span>Jumlah</span><input required inputMode="decimal" aria-label={'Jumlah item ' + (index + 1)} pattern="[0-9]{1,6}([.,][0-9]{1,3})?" maxLength={10} value={line.qty} onChange={event => patchLine(line.id, { qty: event.target.value.replace(/[^0-9.,]/g, '') })} /></label>
               <label className="editor-line-unit"><span>Satuan</span><select aria-label={'Satuan item ' + (index + 1)} value={line.unit} onChange={event => patchLine(line.id, { unit: event.target.value })}>{!units.includes(line.unit) && <option>{line.unit}</option>}{units.map(unit => <option key={unit}>{unit}</option>)}</select></label>
               <div className="editor-line-price"><MoneyInput label="Harga satuan" value={line.price} onChange={value => patchLine(line.id, { price: value })} /></div>
@@ -266,8 +273,8 @@ export function Editor({ initial, state, customers, savedLines, commit, onBack, 
           </details>
         </section>
       </form>
-      {preview && <section className="editor-preview" aria-label="Pratinjau PDF">
-        <div className="preview-label"><span>{documentTemplates[template].name} <span className="ref">· A4</span></span><DraftPdf doc={doc} state={state} /></div>
+      {preview && <section className="editor-preview" aria-label="Pratinjau dokumen">
+        <div className="preview-label"><span>{header} <span className="ref">· Draf</span></span><DraftExport doc={doc} state={state} /></div>
         <DocumentPaper doc={doc} state={state} />
       </section>}
     </div>
@@ -277,7 +284,7 @@ export function Editor({ initial, state, customers, savedLines, commit, onBack, 
     </div>}
     <div className="editor-actions"><div className="editor-actions-inner">
       <span className="editor-total"><small>{doc.kind === 'balance' ? 'Sisa tagihan' : doc.kind === 'receipt' || doc.kind === 'note' ? 'Total dibayar' : 'Total dokumen'}</small><strong>{rupiah(doc.kind === 'balance' ? amounts.remaining : amounts.total)}</strong></span>
-      <button className="button primary" form="document-editor" type="submit" disabled={busy}>{busy ? 'Menerbitkan…' : 'Terbitkan PDF'}<ArrowRight size={16} /></button>
+      <button className="button primary" form="document-editor" type="submit" disabled={busy}>{busy ? preview ? 'Menerbitkan…' : 'Menyimpan…' : preview ? 'Terbitkan ' + shortName : 'Tinjau dokumen'}{preview ? <Check size={17} /> : <ArrowRight size={16} />}</button>
     </div></div>
     {choosingTemplate && <TemplatePicker current={template} apply={useTemplate} close={() => setChoosingTemplate(false)} />}
     {draftMenu && <Dialog title="Opsi draf" onClose={() => setDraftMenu(false)}><div className="choices">

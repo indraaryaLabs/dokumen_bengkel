@@ -1,26 +1,27 @@
 import { useEffect, useState } from 'react'
+import { ExportDialog } from './ExportDialog'
 import { Download } from 'lucide-react'
 import type { Doc, State } from './model'
 
-export function DraftPdf({ doc, state }: { doc: Doc; state: State }) {
-  const [file, setFile] = useState<{ url: string; name: string } | null>(null)
+export function DraftExport({ doc, state }: { doc: Doc; state: State }) {
+  const [file, setFile] = useState<File | null>(null)
   const [error, setError] = useState(false)
+  const [open, setOpen] = useState(false)
 
   useEffect(() => {
     let active = true
-    let url = ''
     setFile(null)
     setError(false)
-    import('./pdf').then(module => module.documentFile(doc, state)).then(pdf => {
-      if (!active) return
-      url = URL.createObjectURL(pdf)
-      setFile({ url, name: pdf.name })
-    }).catch(() => { if (active) setError(true) })
-    return () => { active = false; if (url) URL.revokeObjectURL(url) }
+    import('./pdf').then(module => module.documentFile(doc, state))
+      .then(pdf => { if (active) setFile(pdf) })
+      .catch(() => { if (active) setError(true) })
+    return () => { active = false }
   }, [doc, state])
 
-  if (error) return <span role="status">PDF draf gagal disiapkan</span>
-  return file
-    ? <a className="text-button draft-pdf-link" href={file.url} download={file.name} aria-label="Unduh PDF draf A4"><Download size={16} /> PDF draf</a>
-    : <span role="status">Menyiapkan PDF…</span>
+  return <>
+    <button type="button" className="text-button draft-pdf-link" disabled={!file} onClick={() => setOpen(true)}>
+      <Download size={16} /> {error ? 'Draf tidak tersedia' : 'Ekspor draf'}
+    </button>
+    {open && file && <ExportDialog source={file} onClose={() => setOpen(false)} />}
+  </>
 }
