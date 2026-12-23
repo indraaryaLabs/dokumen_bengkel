@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronDown, ChevronRight, Download, FileText, LockKeyhole, LogOut, Plus, Search, Settings2, Wallet, X } from 'lucide-react'
 import { documentKinds, createFrom, duplicate, formatDate, newDocument, normalizedPhone, paperTitle, rupiah, type Action, type Doc, type Kind, type State } from './model'
-import { archiveCsv } from './archive-csv'
+import { ArchiveExport } from './ArchiveExport'
 import { archivedValue, filterArchive, filters, invoiceQueue, isOverdue, nextDocument, paymentDocument, type Filter } from './ledger'
 import { BUSINESS_NAME } from './branding'
 import { Brand, Dialog, DocChooser, ErrorText, KindIcon, Status } from './ui'
@@ -32,6 +32,7 @@ export function Workspace({ state, commit, theme, onTheme, onLock, onLogout, ref
 }) {
   const [screen, setScreen] = useState<Screen>(() => route(state))
   const [chooser, setChooser] = useState(false)
+  const [archiveExport, setArchiveExport] = useState(false)
   const [accessMenu, setAccessMenu] = useState<'menu' | 'lock' | 'logout' | null>(null)
   const [sessionBusy, setSessionBusy] = useState(false)
   const [lockError, setLockError] = useState('')
@@ -163,15 +164,6 @@ export function Workspace({ state, commit, theme, onTheme, onLock, onLogout, ref
     setReturnSection(screen.type === 'payments' ? 'payments' : 'list')
     edit(newDocument(kind))
   }
-  function exportCsv() {
-    const url = URL.createObjectURL(new Blob([archiveCsv(state)], { type: 'text/csv;charset=utf-8' }))
-    const download = document.createElement('a')
-    download.href = url
-    download.download = 'arsip-bengkel-las-bubut-ilham.csv'
-    download.click()
-    setTimeout(() => URL.revokeObjectURL(url), 30_000)
-  }
-
   return <div className={'app-frame ' + (screen.type === 'editor' ? 'editing' : screen.type === 'detail' ? 'viewing-document' : '')}>
     <header className="masthead">
       <div className="masthead-inner">
@@ -201,7 +193,7 @@ export function Workspace({ state, commit, theme, onTheme, onLock, onLogout, ref
                 {search && <button className="icon-btn search-clear" onClick={() => setSearch('')} aria-label="Hapus pencarian"><X size={15} /></button>}
               </label>
               <label className="select-label"><span className="sr-only">Jenis dokumen</span><select value={kindFilter} onChange={event => setKindFilter(event.target.value as Kind | '')}><option value="">Semua jenis</option>{(Object.keys(documentKinds) as Kind[]).map(kind => <option key={kind} value={kind}>{documentKinds[kind].label}</option>)}</select><ChevronDown size={15} /></label>
-              {state.docs.some(doc => doc.issuedAt) && <button className="button secondary archive-export" onClick={exportCsv}><Download size={16} /> Ekspor CSV</button>}
+              {state.docs.some(doc => doc.issuedAt) && <button className="button secondary archive-export" aria-haspopup="dialog" onClick={() => setArchiveExport(true)}><Download size={16} /> Ekspor arsip</button>}
             </div>
           </div>
           {shown.length ? <div className="doc-list">
@@ -265,6 +257,7 @@ export function Workspace({ state, commit, theme, onTheme, onLock, onLogout, ref
       <button type="button" className="dock-create" onClick={() => setChooser(true)} aria-label="Dokumen baru"><Plus size={23} strokeWidth={1.8} aria-hidden="true" /><span>Buat</span></button>
     </nav>}
     {chooser && <DocChooser onClose={() => setChooser(false)} onChoose={newDraft} />}
+    {archiveExport && <ArchiveExport state={state} onClose={() => setArchiveExport(false)} />}
     {accessMenu === 'menu' && <Dialog title="Akun dan sesi" onClose={() => setAccessMenu(null)}>
       <div className="choices">
         {!demo && <button className="choice" onClick={() => setAccessMenu('lock')}><LockKeyhole size={18} /><span><strong>Kunci ruang kerja</strong><small>Buka lagi dengan PIN.</small></span></button>}

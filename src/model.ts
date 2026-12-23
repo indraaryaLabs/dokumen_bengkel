@@ -1,5 +1,6 @@
 import { BUSINESS_NAME } from './branding.ts'
 import { currentTemplateVersion, defaultDocumentTemplate, normalizeTemplate, type DocumentTemplate } from './document-templates.ts'
+import { isWorkshopPng } from './workshop-artwork.ts'
 
 export const documentKinds = {
   estimate: { label: 'Estimasi Harga', short: 'Estimasi', prefix: 'EST', description: 'Penawaran sebelum pekerjaan dimulai.' },
@@ -15,13 +16,16 @@ export const paymentMethods: Method[] = ['Transfer', 'Tunai', 'QRIS', 'Lainnya']
 export const units = ['pcs', 'set', 'unit', 'meter', 'kg', 'jam', 'paket', 'lembar', 'batang']
 export const MAX_MONEY = 999_999_999_999
 
+export type MarkKind = 'signature' | 'stamp'
+export type WorkshopMark = { id: string; kind: MarkKind; name: string; data: string }
 export type Profile = {
   name: string; phone: string; address: string; bank: string; account: string; accountName: string
   logo: string
+  marks?: WorkshopMark[]
 }
 export type Customer = { name: string; phone: string; address: string }
 export type Line = { id: string; label: string; detail: string; qty: string; unit: string; price: number }
-export type Signoff = { issuer: string; recipient: string; counterparty: boolean; meterai: boolean }
+export type Signoff = { issuer: string; recipient: string; counterparty: boolean; meterai: boolean; signatureId?: string; stampId?: string }
 export const defaultSignoff: Signoff = { issuer: '', recipient: '', counterparty: false, meterai: false }
 export type Entry = { id: string; ledger: string; amount: number; method: Method; date: string; note: string; reverses: string }
 export type Snapshot = { profile: Profile; total: number; paid: number; remaining: number; history: Entry[]; reference: string; templateVersion?: number; template?: DocumentTemplate }
@@ -40,6 +44,7 @@ export type Action =
   | { type: 'payment'; docId: string; amount: number; method: Method; date: string; note: string }
   | { type: 'reverse'; entryId: string; reason: string }
   | { type: 'profile'; profile: Profile }
+  | { type: 'workshop-mark'; kind: MarkKind; name: string; data: string }
 
 export class RuleError extends Error {}
 
@@ -60,6 +65,7 @@ export function newDocument(kind: Kind): Doc {
     customer: { name: '', phone: '', address: '' }, lines: ['estimate', 'invoice', 'note'].includes(kind) ? [newLine()] : [],
     date: today(), due: '', lead: '', description: '', quote: false, method: 'Transfer', reference: '',
     paidOnIssue: kind === 'invoice', paymentDate: today(),
+    signoff: { ...defaultSignoff },
     externalTotal: 0, externalPaid: 0, number: '', issuedAt: '', updatedAt: '', snapshot: null,
   }
 }
@@ -67,9 +73,9 @@ export function newDocument(kind: Kind): Doc {
 export function createFrom(source: Doc, kind: Kind, revise = false): Doc {
   const doc = newDocument(kind)
   return {
-    ...doc, template: normalizeTemplate(source.snapshot?.template ?? source.template), title: source.title, customer: { ...source.customer }, description: source.description,
+    ...doc, template: normalizeTemplate(source.snapshot?.template ?? source.template, 'standar'), title: source.title, customer: { ...source.customer }, description: source.description,
     lines: ['invoice', 'estimate', 'note'].includes(kind) ? source.lines.map(line => ({ ...line, id: crypto.randomUUID() })) : [],
-    quote: revise && source.quote, due: revise ? source.due : '', lead: source.lead, method: source.method,
+    quote: revise && source.quote, due: revise && kind !== 'estimate' ? source.due : '', lead: source.lead, method: source.method,
     ledger: source.ledger, source: revise ? source.source : source.id, revises: revise ? source.id : '',
     reference: revise ? source.reference : '', externalTotal: revise ? source.externalTotal : 0, externalPaid: revise ? source.externalPaid : 0,
     paidOnIssue: kind === 'invoice' && !revise, signoff: source.signoff ? { ...source.signoff } : undefined,
@@ -115,7 +121,8 @@ export function balances(doc: Doc, state: State, frozen = false): Snapshot {
   } else if (!doc.issuedAt && (doc.kind === 'note' || doc.kind === 'invoice' && doc.paidOnIssue)) {
     paid = total
   }
-  return { total, paid, remaining: Math.max(0, total - paid), history, profile: { ...state.profile, name: BUSINESS_NAME }, reference: source?.number || doc.reference }
+  const { marks: _workspaceMarks, ...issuer } = state.profile
+  return { total, paid, remaining: Math.max(0, total - paid), history, profile: { ...issuer, name: BUSINESS_NAME }, reference: source?.number || doc.reference }
 }
 
 export function sameSettlement(previous: Snapshot | null, current: Snapshot) {
@@ -127,7 +134,7 @@ export function sameSettlement(previous: Snapshot | null, current: Snapshot) {
 
 export function paperTemplate(doc: Doc) {
   if (doc.snapshot) return doc.snapshot.templateVersion && doc.snapshot.templateVersion >= 3
-    ? normalizeTemplate(doc.snapshot.template)
+    ? normalizeTemplate(doc.snapshot.template, 'standar')
     : null
   return normalizeTemplate(doc.template)
 }
@@ -174,6 +181,16 @@ function validatedMethod(input: unknown): Method {
 }
 function getDoc(state: State, id: string) { return state.docs.find(item => item.id === id) }
 
+export function workshopMark(profile: Profile, kind: MarkKind, id?: string) {
+  return id ? profile.marks?.find(mark => mark.id === id && mark.kind === kind) : undefined
+}
+
+function selectedMark(profile: Profile, kind: MarkKind, id?: string) {
+  if (!id) return undefined
+  must(validId(id) && workshopMark(profile, kind, id), 'Gambar pengesahan tidak tersedia. Pilih ulang gambar pada draf.')
+  return id
+}
+
 function cleanDoc(state: State, input: Doc, old: Doc | undefined, stamp: string): Doc {
   must(input && validId(input.id) && Object.hasOwn(documentKinds, input.kind), 'Jenis dokumen tidak valid.')
   const kind = old?.kind ?? input.kind
@@ -200,7 +217,7 @@ function cleanDoc(state: State, input: Doc, old: Doc | undefined, stamp: string)
     id: input.id, kind, ledger, source, revises, supersededBy: '', version: (old?.version ?? 0) + 1,
     template: normalizeTemplate(input.template ?? old?.template), title: trim(input.title, 200), customer: {
       name: trim(input.customer?.name, 150), phone: trim(input.customer?.phone, 35), address: trim(input.customer?.address, 400),
-    }, lines, date: validDate(input.date) ? input.date : today(), due: validDate(input.due) ? input.due : '',
+    }, lines, date: validDate(input.date) ? input.date : today(), due: kind !== 'estimate' && validDate(input.due) ? input.due : '',
     lead: trim(input.lead, 120), description: trim(input.description, 1200), quote: input.quote === true,
     method: paymentMethods.includes(input.method) ? input.method : 'Transfer',
     paidOnIssue: kind === 'invoice' && input.paidOnIssue === true,
@@ -208,6 +225,8 @@ function cleanDoc(state: State, input: Doc, old: Doc | undefined, stamp: string)
     signoff: input.signoff && typeof input.signoff === 'object' ? {
       issuer: trim(input.signoff.issuer, 100), recipient: trim(input.signoff.recipient, 100),
       counterparty: input.signoff.counterparty === true, meterai: input.signoff.meterai === true,
+      signatureId: selectedMark(state.profile, 'signature', input.signoff.signatureId),
+      stampId: selectedMark(state.profile, 'stamp', input.signoff.stampId),
     } : undefined,
     reference: trim(input.reference, 100), externalTotal: money(input.externalTotal) ? input.externalTotal : 0,
     externalPaid: money(input.externalPaid) ? input.externalPaid : 0, number: '', issuedAt: '', updatedAt: stamp, snapshot: null,
@@ -216,7 +235,7 @@ function cleanDoc(state: State, input: Doc, old: Doc | undefined, stamp: string)
 
 export function validateIssue(doc: Doc, state: State) {
   must(doc.title.trim() && doc.customer.name.trim(), 'Isi judul pekerjaan dan nama pelanggan.')
-  must(!doc.due || doc.due >= doc.date, 'Tanggal jatuh tempo atau masa berlaku harus sama atau setelah tanggal dokumen.')
+  must(doc.kind === 'estimate' || !doc.due || doc.due >= doc.date, 'Jatuh tempo harus pada atau setelah tanggal dokumen.')
   if (doc.kind === 'note' || doc.kind === 'invoice' && doc.paidOnIssue) {
     const date = doc.paymentDate || doc.date
     must(validDate(date) && date <= today(), 'Masukkan tanggal pembayaran yang sudah diterima.')
@@ -255,7 +274,16 @@ export function apply(state: State, action: Action, operation: string, stamp = n
     must(!logo || /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(logo) && logo.length <= 120_000, 'Gunakan logo PNG atau JPEG hingga 90 KB.')
     next.profile = {
       name: trim(p.name, 100), address: trim(p.address, 400), phone: trim(p.phone, 35),
-      bank: trim(p.bank, 100), account: trim(p.account, 50), accountName: trim(p.accountName, 100), logo,
+      bank: trim(p.bank, 100), account: trim(p.account, 50), accountName: trim(p.accountName, 100), logo, marks: state.profile.marks,
+    }
+  } else if (action.type === 'workshop-mark') {
+    const { kind, data } = action
+    must(kind === 'signature' || kind === 'stamp', 'Jenis gambar pengesahan tidak valid.')
+    must(isWorkshopPng(data), 'Gambar pengesahan tidak valid atau melebihi ukuran yang didukung.')
+    const marks = state.profile.marks ?? []
+    if (!marks.some(mark => mark.kind === kind && mark.data === data)) {
+      const name = trim(action.name, 80) || (kind === 'signature' ? 'Tanda tangan' : 'Stempel bengkel')
+      next.profile = { ...state.profile, marks: [...marks, { id: operation, kind, name, data }] }
     }
   } else if (action.type === 'save' || action.type === 'issue') {
     const existing = getDoc(state, action.doc?.id)

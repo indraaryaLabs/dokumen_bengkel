@@ -1,7 +1,7 @@
 import { PDFDocument, StandardFonts, rgb, type PDFFont } from 'pdf-lib'
 import { BUSINESS_NAME } from './branding.ts'
 import { normalizeTemplate, templateStyle } from './document-templates.ts'
-import { balances, formatDate, lineTotal, paperTitle, rupiah, type Doc, type State } from './model.ts'
+import { balances, formatDate, lineTotal, paperTitle, rupiah, workshopMark, type Doc, type State } from './model.ts'
 import { pdfText, wrapPdfText } from './pdf-text.ts'
 
 const width = 595.28
@@ -18,9 +18,10 @@ const colorFromHex = (hex: string) => {
 
 export async function composeEditionFive(doc: Doc, state: State, edition = 5) {
   const pdf = await PDFDocument.create()
-  const template = normalizeTemplate(doc.snapshot?.template ?? doc.template)
+  const template = normalizeTemplate(doc.snapshot?.template ?? doc.template, doc.snapshot ? 'standar' : 'formal')
   const modern = edition >= 6
   const refined = edition >= 7
+  const artwork = edition >= 8
   const formal = refined && template === 'formal'
   const technical = modern && template === 'presisi'
   const numbered = technical || formal
@@ -85,6 +86,8 @@ export async function composeEditionFive(doc: Doc, state: State, edition = 5) {
   const settled = refined && settlement && money.total > 0 && money.remaining === 0
   const amountLabel = settled ? 'Total dibayar' : settlement ? 'Sisa tagihan' : doc.kind === 'estimate' ? 'Total estimasi' : receipt ? 'Total diterima' : 'Total dibayar'
   const amount = settled || receipt ? money.paid : settlement ? money.remaining : money.total
+  const due = artwork && doc.kind === 'estimate' ? '' : doc.due
+  const dueText = due ? (doc.kind === 'estimate' ? 'Berlaku sampai ' : 'Jatuh tempo ') + formatDate(due) : ''
 
   function newPage() {
     page = pdf.addPage([width, height])
@@ -120,7 +123,7 @@ export async function composeEditionFive(doc: Doc, state: State, edition = 5) {
     draw(reference, edge + 16, y - 70, 9, regular, white)
     right(amountLabel, rightEdge - 16, y - 19, 9, bold, white)
     right(rupiah(amount), rightEdge - 16, y - 44, refined ? 17 : 20, bold, white, 166)
-    if (doc.due) right((doc.kind === 'estimate' ? 'Berlaku sampai ' : 'Jatuh tempo ') + formatDate(doc.due), rightEdge - 16, y - 69, 9.5, regular, white)
+    if (dueText) right(dueText, rightEdge - 16, y - 69, 9.5, regular, white)
     y -= 111
   } else if (technical) {
     draw(company, edge, y, fit(company, 340, 12, bold), bold, accent)
@@ -196,7 +199,7 @@ export async function composeEditionFive(doc: Doc, state: State, edition = 5) {
   const dateX = rightEdge - 135
   const contactLines = [company, issuer.address, issuer.phone].filter(Boolean)
   const recipientLines = [doc.customer.name, doc.customer.address, doc.customer.phone].filter(Boolean)
-  const dates = [formatDate(doc.date), doc.due && (doc.kind === 'estimate' ? 'Berlaku sampai ' : 'Jatuh tempo ') + formatDate(doc.due),
+  const dates = [formatDate(doc.date), artwork && statement ? '' : dueText,
     money.reference && 'Ref. ' + money.reference].filter(Boolean) as string[]
   const groups = [
     { x: edge, max: customerX - edge - 16, label: 'Penerbit', values: contactLines },
@@ -342,26 +345,50 @@ export async function composeEditionFive(doc: Doc, state: State, edition = 5) {
 
   if (refined && doc.signoff) {
     const signature = doc.signoff
-    const signerWidth = 148
+    const signerWidth = artwork ? 218 : 148
     const signerX = rightEdge - signerWidth
     const names = [{ name: signature.issuer || company, x: signerX }]
     if (signature.counterparty) names.push({ name: signature.recipient || doc.customer.name, x: edge })
     const signatures = names.map(({ name, x }) => ({ lines: wrapPdfText(name, signerWidth, bold, 10), x }))
     const lines = Math.max(...signatures.map(entry => entry.lines.length))
-    space((signature.meterai ? 121 : 107) + lines * 13)
+    space((signature.meterai && !artwork ? 121 : 107) + lines * 13)
     y -= 13
     draw('Hormat kami,', signerX, y, 10, regular, muted)
     if (signature.counterparty) draw('Disetujui oleh,', edge, y, 10, regular, muted)
+    const meteraiWidth = artwork ? 66 : 72
     if (signature.meterai) {
-      page.drawRectangle({ x: signerX, y: y - 71, width: 72, height: 53, borderWidth: .6, borderColor: rule })
+      page.drawRectangle({ x: signerX, y: y - 71, width: meteraiWidth, height: 53, borderWidth: .6, borderColor: rule })
       draw('Ruang meterai', signerX + 7, y - 29, 8.5, regular, muted)
+    }
+    if (artwork) {
+      const stamp = workshopMark(state.profile, 'stamp', signature.stampId)
+      const inkMark = workshopMark(state.profile, 'signature', signature.signatureId)
+      const stampWidth = stamp ? 54 : 0
+      const signatureX = signerX + (signature.meterai ? meteraiWidth + 8 : 0)
+      if (inkMark) {
+        const image = await pdf.embedPng(inkMark.data)
+        const available = Math.min(125, rightEdge - signatureX - stampWidth - (stamp ? 8 : 0))
+        const fit = Math.min(available / image.width, 43 / image.height)
+        page.drawImage(image, {
+          x: signatureX + (available - image.width * fit) / 2, y: y - 68 + (43 - image.height * fit) / 2,
+          width: image.width * fit, height: image.height * fit,
+        })
+      }
+      if (stamp) {
+        const image = await pdf.embedPng(stamp.data)
+        const fit = Math.min(stampWidth / image.width, 51 / image.height)
+        page.drawImage(image, {
+          x: rightEdge - stampWidth + (stampWidth - image.width * fit) / 2, y: y - 70 + (51 - image.height * fit) / 2,
+          width: image.width * fit, height: image.height * fit,
+        })
+      }
     }
     line(y - 72, rule, signerX, rightEdge)
     if (signature.counterparty) line(y - 72, rule, edge, edge + signerWidth)
     for (const { lines: nameLines, x } of signatures) {
       nameLines.forEach((part, index) => draw(part, x, y - 88 - index * 13, 10, bold))
     }
-    if (signature.meterai) draw('Tanggal: __________________', signerX, y - 91 - lines * 13, 8.5, regular, muted)
+    if (!artwork && signature.meterai) draw('Tanggal: __________________', signerX, y - 91 - lines * 13, 8.5, regular, muted)
   }
 
   const pages = pdf.getPages()

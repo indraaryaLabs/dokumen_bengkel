@@ -45,8 +45,16 @@
 .editor-form .editor-subject textarea { padding:8px 14px; border:1px solid var(--line); }
 .editor-grid .editor-form { box-shadow:0 8px 25px #00000008; }
 .editor-payment label.checkbox,.editor-signoff label.checkbox { min-height:40px; }
+.workshop-marks { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr)); gap:10px; }
+.workshop-mark { min-width:0; display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:end; gap:8px; border:1px solid var(--line); border-radius:16px; padding:10px; }
+.workshop-mark .mark-upload { position:relative; font-size:.78rem; padding-inline:10px; }
+.workshop-mark .mark-upload:focus-within { outline:2px solid var(--focus); outline-offset:2px; }
+.workshop-mark .mark-upload:has(input:disabled) { cursor:wait; opacity:.62; }
+.mark-preview { grid-column:1/-1; width:min(100%,150px); height:46px; padding:5px; object-fit:contain; background:#fff; border:1px solid var(--line); border-radius:8px; }
+.paper-workshop-marks { display:flex; gap:7px; margin-block:5px; }
+.paper-workshop-marks img { width:80px; height:43px; object-fit:contain; }
 .print-message { color:#555; }
-.document-paper[data-edition='7'] .mast-title h2 { font-size:clamp(1.22rem,3.9cqi,2rem); letter-spacing:-.04em; }
+.document-paper:is([data-edition='7'],[data-edition='8']) .mast-title h2 { font-size:clamp(1.22rem,3.9cqi,2rem); letter-spacing:-.04em; }
 .archive-heading { gap:12px; align-items:center; }
 .archive-heading h1 { font-size:clamp(2rem,4vw,3rem); }
 .archive-heading .muted { margin-top:9px; }

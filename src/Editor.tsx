@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowLeft, ArrowRight, ChevronDown, CircleCheck, Download, Ellipsis, Check, LayoutTemplate, PencilLine, Plus, Trash2 } from 'lucide-react'
-import { balances, defaultSignoff, documentKinds, lineTotal, MAX_MONEY, newLine, paperTemplate, paperTitle, paymentMethods, rupiah, today, units, validateIssue, type Customer, type Doc, type Line, type Method, type State } from './model'
+import { ArrowLeft, ArrowRight, ChevronDown, CircleCheck, Download, Ellipsis, Check, LayoutTemplate, PencilLine, Plus, Trash2, Upload } from 'lucide-react'
+import { balances, defaultSignoff, documentKinds, lineTotal, MAX_MONEY, newLine, paperTemplate, paperTitle, paymentMethods, rupiah, today, units, validateIssue, type Customer, type Doc, type Line, type MarkKind, type Method, type Profile, type State } from './model'
 import { Dialog, ErrorText } from './ui'
 import { ExportDialog } from './ExportDialog'
 import { PrintPreview, usePrintDocument } from './PrintPreview'
@@ -8,6 +8,30 @@ import { TemplatePicker } from './TemplatePicker'
 import { defaultDocumentTemplate, printEditions, type DocumentTemplate } from './document-templates'
 import type { Commit } from './Workspace'
 import { changeView } from './motion'
+
+function MarkField({ kind, label, marks, selected, uploading, choose, upload }: {
+  kind: MarkKind; label: string; marks: Profile['marks']; selected?: string; uploading: MarkKind | null
+  choose: (kind: MarkKind, id: string) => void; upload: (kind: MarkKind, file: File) => Promise<void>
+}) {
+  const options = marks?.filter(mark => mark.kind === kind) ?? []
+  const preview = options.find(mark => mark.id === selected)
+  return <div className="workshop-mark">
+    <label>{label}<select value={selected ?? ''} onChange={event => choose(kind, event.target.value)}>
+      <option value="">Jangan tampilkan</option>
+      {options.map(mark => <option value={mark.id} key={mark.id}>{mark.name}</option>)}
+    </select></label>
+    <label className="mark-upload button secondary">
+      <Upload size={16} aria-hidden="true" />{uploading === kind ? 'Menyimpan…' : 'Unggah PNG/JPG'}
+      <input className="sr-only" type="file" accept="image/png,image/jpeg,.png,.jpg,.jpeg" disabled={Boolean(uploading)}
+        aria-label={'Unggah ' + label.toLowerCase()} onChange={event => {
+          const file = event.target.files?.[0]
+          event.target.value = ''
+          if (file) void upload(kind, file)
+        }} />
+    </label>
+    {preview && <img className="mark-preview" src={preview.data} alt={'Gambar ' + label.toLowerCase() + ' terpilih'} />}
+  </div>
+}
 
 export function MoneyInput({ value, onChange, label }: { value: number; onChange: (value: number) => void; label: string }) {
   return <label><span>{label}</span><span className="amount-field"><span>Rp</span><input inputMode="numeric" placeholder="0" value={value ? new Intl.NumberFormat('id-ID').format(value) : ''} onChange={event => {
@@ -31,6 +55,8 @@ export function Editor({ initial, state, customers, savedLines, commit, onBack, 
   const [choosingTemplate, setChoosingTemplate] = useState(false)
   const [picking, setPicking] = useState<'customer' | 'item' | null>(null)
   const [exporting, setExporting] = useState(false)
+  const [uploading, setUploading] = useState<MarkKind | null>(null)
+  const [markError, setMarkError] = useState('')
   const print = usePrintDocument(doc, state, preview)
   const form = useRef<HTMLFormElement>(null)
   const focusLine = useRef('')
@@ -80,7 +106,7 @@ export function Editor({ initial, state, customers, savedLines, commit, onBack, 
   }
 
   async function submit() {
-    if (busy || !form.current) return
+    if (busy || uploading || !form.current) return
     if (preview) { await issue(); return }
     if (!form.current.reportValidity()) return
     setBusy(true); setError('')
@@ -98,6 +124,33 @@ export function Editor({ initial, state, customers, savedLines, commit, onBack, 
     const line = newLine()
     focusLine.current = line.id
     write({ lines: [...current.current.lines, line] })
+  }
+
+  function chooseMark(kind: MarkKind, id: string) {
+    const signoff = current.current.signoff
+    if (!signoff) return
+    setMarkError('')
+    write({ signoff: { ...signoff, [kind === 'signature' ? 'signatureId' : 'stampId']: id || undefined } })
+  }
+
+  async function uploadMark(kind: MarkKind, file: File) {
+    if (uploading) return
+    setUploading(kind)
+    setMarkError('')
+    try {
+      const { prepareWorkshopImage } = await import('./prepare-workshop-image')
+      const data = await prepareWorkshopImage(file)
+      if (!mounted.current) return
+      const result = await commit({ type: 'workshop-mark', kind, name: file.name.replace(/\.[^.]+$/, ''), data })
+      const mark = result.profile.marks?.find(item => item.kind === kind && item.data === data)
+      if (!mounted.current) return
+      if (!mark) throw new Error('Gambar belum tersimpan. Coba unggah kembali.')
+      chooseMark(kind, mark.id)
+    } catch (caught) {
+      if (mounted.current) setMarkError((caught as Error).message)
+    } finally {
+      if (mounted.current) setUploading(null)
+    }
   }
 
   function write(patch: Partial<Doc>) {
@@ -242,8 +295,8 @@ export function Editor({ initial, state, customers, savedLines, commit, onBack, 
           </div>
           <div className="editor-date-fields">
             <label>Tanggal dokumen<input type="date" required value={doc.date} onChange={event => write({ date: event.target.value })} /></label>
-            {(doc.kind === 'estimate' || doc.kind === 'invoice' || doc.kind === 'balance') &&
-              <label>{doc.kind === 'estimate' ? 'Berlaku sampai' : 'Jatuh tempo'}<input type="date" min={doc.date} value={doc.due} onChange={event => write({ due: event.target.value })} /></label>}
+            {(doc.kind === 'invoice' || doc.kind === 'balance') &&
+              <label>Jatuh tempo<input type="date" min={doc.date} value={doc.due} onChange={event => write({ due: event.target.value })} /></label>}
           </div>
         </section>
         {!isSettlement && <section className="form-section items-panel">
@@ -277,6 +330,11 @@ export function Editor({ initial, state, customers, savedLines, commit, onBack, 
             <label className="checkbox"><input type="checkbox" checked={doc.signoff.counterparty} onChange={event => write({ signoff: { ...defaultSignoff, ...current.current.signoff, counterparty: event.target.checked } })} /> Tanda tangan pelanggan</label>
             <label className="checkbox"><input type="checkbox" checked={doc.signoff.meterai} onChange={event => write({ signoff: { ...defaultSignoff, ...current.current.signoff, meterai: event.target.checked } })} /> Sisakan ruang meterai</label>
             {doc.signoff.counterparty && <label className="full">Nama penanda tangan pelanggan<input value={doc.signoff.recipient} placeholder={doc.customer.name || 'Nama pelanggan'} maxLength={100} onChange={event => write({ signoff: { ...defaultSignoff, ...current.current.signoff, recipient: event.target.value } })} /></label>}
+            <div className="full workshop-marks">
+              <MarkField kind="signature" label="Tanda tangan penerbit" marks={state.profile.marks} selected={doc.signoff.signatureId} uploading={uploading} choose={chooseMark} upload={uploadMark} />
+              <MarkField kind="stamp" label="Stempel bengkel" marks={state.profile.marks} selected={doc.signoff.stampId} uploading={uploading} choose={chooseMark} upload={uploadMark} />
+            </div>
+            {markError && <div className="full"><ErrorText error={markError} /></div>}
             {doc.signoff.meterai && <small className="full muted">Tempel meterai fisik setelah dicetak atau bubuhkan e-Meterai pada PDF melalui penyedia resmi.</small>}
           </div>}
         </section>
@@ -305,7 +363,7 @@ export function Editor({ initial, state, customers, savedLines, commit, onBack, 
     </div>}
     <div className="editor-actions"><div className="editor-actions-inner">
       <span className="editor-total"><small>{doc.kind === 'balance' ? 'Sisa tagihan' : doc.kind === 'receipt' || doc.kind === 'note' ? 'Total dibayar' : 'Total dokumen'}</small><strong>{rupiah(doc.kind === 'balance' ? amounts.remaining : amounts.total)}</strong></span>
-      <button className="button primary" form="document-editor" type="submit" disabled={busy}>{busy ? preview ? 'Menerbitkan…' : 'Menyimpan…' : preview ? 'Terbitkan ' + shortName : 'Tinjau dokumen'}{preview ? <Check size={17} /> : <ArrowRight size={16} />}</button>
+      <button className="button primary" form="document-editor" type="submit" disabled={busy || Boolean(uploading)}>{busy ? preview ? 'Menerbitkan…' : 'Menyimpan…' : preview ? 'Terbitkan ' + shortName : 'Tinjau dokumen'}{preview ? <Check size={17} /> : <ArrowRight size={16} />}</button>
     </div></div>
     {choosingTemplate && <TemplatePicker current={template} apply={useTemplate} close={() => setChoosingTemplate(false)} doc={doc} state={state} />}
     {draftMenu && <Dialog title="Opsi draf" onClose={() => setDraftMenu(false)}><div className="choices">

@@ -27,15 +27,15 @@ export const documentTemplates = {
 
 export type DocumentTemplate = keyof typeof documentTemplates
 export const templateChoices = Object.keys(documentTemplates) as DocumentTemplate[]
-export const defaultDocumentTemplate: DocumentTemplate = 'standar'
+export const defaultDocumentTemplate: DocumentTemplate = 'formal'
 
-export function normalizeTemplate(value: unknown): DocumentTemplate {
+export function normalizeTemplate(value: unknown, fallback: DocumentTemplate = defaultDocumentTemplate): DocumentTemplate {
   return typeof value === 'string' && Object.hasOwn(documentTemplates, value)
     ? value as DocumentTemplate
-    : defaultDocumentTemplate
+    : fallback
 }
 
-export const currentTemplateVersion = 7
+export const currentTemplateVersion = 8
 
 const editionFive = {
   standar: { name: 'Arsip', description: 'Nomor, judul, dan jumlah dalam satu hierarki.', ink: '#172623', muted: '#4c5f57', accent: '#2b5141', rule: '#ccd8d0', fill: '#eef2ee' },

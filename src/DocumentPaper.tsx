@@ -1,7 +1,7 @@
 import type { CSSProperties } from 'react'
 import { BUSINESS_NAME } from './branding'
 import { currentTemplateVersion, templateStyle, type DocumentTemplate } from './document-templates'
-import { balances, formatDate, lineTotal, paperTemplate, paperTitle, rupiah, type Doc, type State } from './model'
+import { balances, formatDate, lineTotal, paperTemplate, paperTitle, rupiah, workshopMark, type Doc, type State } from './model'
 
 function paperColors(id: DocumentTemplate, edition: number): CSSProperties {
   const { ink, muted, accent, rule, fill } = templateStyle(id, edition)
@@ -19,6 +19,9 @@ export function DocumentPaper({ doc, state }: { doc: Doc; state: State }) {
   const edition = doc.issuedAt ? doc.snapshot?.templateVersion ?? 0 : currentTemplateVersion
   const composed = edition >= 5
   const settled = edition >= 7 && showBalance && !receipt && money.total > 0 && money.remaining === 0
+  const due = edition >= 8 && doc.kind === 'estimate' ? '' : doc.due
+  const signature = workshopMark(state.profile, 'signature', doc.signoff?.signatureId)
+  const stamp = workshopMark(state.profile, 'stamp', doc.signoff?.stampId)
   return <article className="document-paper" aria-label={paperTitle(doc)} data-paper={template ?? undefined} data-edition={edition} data-composed={composed || undefined} style={template ? paperColors(template, edition) : undefined}>
     {composed ? <header className="paper-mast">
       <div className="mast-signature">{p.logo && <img src={p.logo} alt="" />}<span>{p.name || BUSINESS_NAME}</span></div>
@@ -30,7 +33,7 @@ export function DocumentPaper({ doc, state }: { doc: Doc; state: State }) {
     <div className={'paper-parties' + (composed ? ' paper-details' : '')}>
       {composed && <div><span>Penerbit</span><strong>{p.name || BUSINESS_NAME}</strong>{p.address && <small>{p.address}</small>}{p.phone && <small>{p.phone}</small>}</div>}
       <div><span>Pelanggan</span><strong>{doc.customer.name || 'Nama pelanggan'}</strong>{doc.customer.address && <small>{doc.customer.address}</small>}{doc.customer.phone && <small>{doc.customer.phone}</small>}</div>
-      <div><span>Tanggal dokumen</span><strong>{formatDate(doc.date)}</strong>{doc.due && <small>{doc.kind === 'estimate' ? 'Berlaku sampai' : 'Jatuh tempo'} {formatDate(doc.due)}</small>}{money.reference && <small>Ref. {money.reference}</small>}</div>
+      <div><span>Tanggal dokumen</span><strong>{formatDate(doc.date)}</strong>{due && <small>{doc.kind === 'estimate' ? 'Berlaku sampai' : 'Jatuh tempo'} {formatDate(due)}</small>}{money.reference && <small>Ref. {money.reference}</small>}</div>
     </div>
     <div className="paper-subject"><span>Pekerjaan</span><h3>{doc.title || 'Judul pekerjaan'}</h3></div>
     {!isSettlement && <table className="paper-table" role="table"><thead role="rowgroup"><tr role="row"><th scope="col">Uraian</th><th scope="col">Jumlah</th><th scope="col">Harga</th><th scope="col">Subtotal</th></tr></thead><tbody role="rowgroup">
@@ -49,6 +52,7 @@ export function DocumentPaper({ doc, state }: { doc: Doc; state: State }) {
     {doc.description && <div className="paper-history"><strong>Catatan</strong><small>{doc.description}</small></div>}
     {doc.signoff && <div className="paper-history"><strong>Tanda tangan</strong><small>Penerbit · {doc.signoff.issuer || p.name || BUSINESS_NAME}</small>
       {doc.signoff.counterparty && <small>Pelanggan · {doc.signoff.recipient || doc.customer.name}</small>}
+      {(signature || stamp) && <div className="paper-workshop-marks">{signature && <img src={signature.data} alt="Tanda tangan penerbit" />}{stamp && <img src={stamp.data} alt="Stempel bengkel" />}</div>}
       {doc.signoff.meterai && <small>Ruang meterai</small>}
     </div>}
     <footer className="paper-footer"><span>{p.name || BUSINESS_NAME}</span><span className="ref">{doc.number || 'DRAF'}</span></footer>

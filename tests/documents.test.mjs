@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { decodePDFRawStream, PDFDocument, StandardFonts } from 'pdf-lib'
+import { decodePDFRawStream, PDFDocument, PDFName, StandardFonts } from 'pdf-lib'
+import { unzipSync, strFromU8 } from 'fflate'
 import { apply, balances, cleanState, createFrom, defaultProfile, docTotal, newDocument, newLine, paperTemplate, statusFor, today } from '../src/model.ts'
 import { currentTemplateVersion, documentTemplates, printEditions, templateChoices } from '../src/document-templates.ts'
 import { BUSINESS_NAME } from '../src/branding.ts'
 import { documentFile } from '../src/pdf.ts'
 import { archiveCsv } from '../src/archive-csv.ts'
+import { archiveXlsx } from '../src/archive-xlsx.ts'
 import { wrapPdfText } from '../src/pdf-text.ts'
 import { filterArchive, invoiceQueue, nextDocument } from '../src/ledger.ts'
 import { localDatabase } from '../scripts/local-database.mjs'
@@ -103,6 +105,46 @@ test('CSV Excel lokal mempertahankan kolom, nominal angka, dan mengamankan teks'
   assert.equal(tail, '')
 })
 
+test('arsip Excel memiliki tabel berfilter, tanggal, dan nominal numerik', () => {
+  const doc = sample('invoice', 25_000)
+  doc.customer.name = '=1+1'
+  const workbook = unzipSync(new Uint8Array(archiveXlsx(issue(initial, doc))))
+  const sheet = strFromU8(workbook['xl/worksheets/sheet1.xml'])
+  const table = strFromU8(workbook['xl/tables/table1.xml'])
+  assert.match(table, /<autoFilter ref="A4:I5"\/>/)
+  assert.match(sheet, /<pane ySplit="4"/)
+  assert.match(sheet, /<c r="C5" s="3"><v>\d+<\/v>/)
+  assert.match(sheet, /<c r="D5" s="5" t="inlineStr"><is><t xml:space="preserve">=1\+1/)
+  assert.match(sheet, /<c r="G5" s="4"><v>25000<\/v>/)
+  assert.match(strFromU8(workbook['xl/styles.xml']), /Rp/)
+})
+
+test('Surat Resmi adalah default, pengesahan dipilih per dokumen, dan PDF mengarsipkan gambar lama', async () => {
+  const image = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR1sAAAAASUVORK5CYII='
+  const draft = sample('estimate')
+  assert.equal(draft.template, 'formal')
+  draft.due = '2020-01-01'
+  const signatureId = id(), stampId = id()
+  let state = apply(initial, { type: 'workshop-mark', kind: 'signature', name: 'Paraf bengkel', data: image }, signatureId)
+  state = apply(state, { type: 'workshop-mark', kind: 'stamp', name: 'Cap bengkel', data: image }, stampId)
+  assert.throws(() => issue(state, { ...draft, signoff: { ...draft.signoff, signatureId: stampId } }), /tidak tersedia/)
+  assert.throws(() => apply(state, { type: 'workshop-mark', kind: 'stamp', name: 'Salah', data: 'data:image/png;base64,abcd' }, id()), /tidak valid/)
+  draft.signoff = { ...draft.signoff, signatureId, stampId, meterai: true }
+  state = issue(state, draft)
+  const published = state.docs[0]
+  assert.equal(published.due, '')
+  assert.equal(published.snapshot.profile.marks, undefined)
+  state = apply(state, { type: 'profile', profile: { ...defaultProfile, address: 'Alamat yang diperbarui' } }, id())
+  assert.equal(state.profile.marks.length, 2)
+  const pdf = await PDFDocument.load(await (await documentFile(published, state)).arrayBuffer())
+  assert.equal(pdf.getPage(0).node.Resources().lookup(PDFName.of('XObject')).entries().length, 2)
+  const plain = Buffer.from(decodePDFRawStream(pdf.context.lookup(pdf.getPage(0).node.Contents().get(0))).decode()).toString('ascii')
+  const contains = value => plain.includes(Buffer.from(value).toString('hex').toUpperCase())
+  assert.equal(contains('Ruang meterai'), true)
+  assert.equal(contains('Berlaku sampai'), false)
+  assert.equal(contains('Tanggal: __________________'), false)
+})
+
 test('dokumen manual dan versi invoice lama mempertahankan snapshot', () => {
   const balance = { ...sample('balance'), reference: 'Nota kertas 34', externalTotal: 1_000_000, externalPaid: 250_000 }
   let state = issue(initial, balance)
@@ -164,7 +206,7 @@ test('template tersimpan pada draf, diterbitkan ke PDF A4, dan dibekukan di arsi
     }[template])
   }
   const invalid = issue(initial, { ...sample('invoice'), template: '__proto__' })
-  assert.equal(invalid.docs[0].snapshot.template, 'standar')
+  assert.equal(invalid.docs[0].snapshot.template, 'formal')
 })
 
 test('pemenggalan PDF mempertahankan seluruh karakter nama barang dan kode tanpa spasi', async () => {
