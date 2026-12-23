@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "node scripts/preview.mjs",
     "build": "vite build",
+    "build:vercel": "node scripts/build-vercel.mjs",
     "check": "npm run build:worker && tsc --noEmit && node --test tests/*.test.mjs",
     "build:worker": "vite build && node scripts/build.mjs"
   },

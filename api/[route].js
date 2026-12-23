@@ -1,9 +1,7 @@
 import { makeGateway } from '../shared/vercel-gateway.mjs'
-import { makePortfolio } from '../shared/portfolio.mjs'
-import { portfolioBlob } from '../shared/portfolio-blob.mjs'
+import { portfolio } from '../shared/portfolio.generated.mjs'
 
 const gateway = makeGateway(process.env)
-const portfolio = makePortfolio(portfolioBlob)
 
 export default {
   fetch(request) {

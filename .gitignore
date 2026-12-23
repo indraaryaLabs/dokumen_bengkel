@@ -7,3 +7,4 @@ build-client/
 artifacts/
 .vercel/
 worker/assets.generated.ts
+/shared/portfolio.generated.mjs
