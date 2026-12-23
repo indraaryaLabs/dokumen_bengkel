@@ -1,18 +1,24 @@
 # Bengkel Las Bubut Ilham
 
-Ruang kerja privat untuk menyiapkan estimasi, invoice, nota, tagihan sisa, dan bukti pelunasan. Saya membuatnya untuk mencatat pekerjaan fabrikasi dan perawatan bengkel tanpa memisahkan dokumen dari riwayat pembayarannya.
+Aplikasi dokumen untuk bengkel las, bubut, fabrikasi, dan perawatan mesin. Dari satu ruang kerja, pemilik bisa menyiapkan estimasi, membuat invoice atau nota, dan menerbitkan tagihan sisa serta bukti pelunasan.
 
-## Cara kerja
+**[Buka aplikasi](https://bengkel.satuarah.click/)**
 
-- Terbitkan dokumen A4, lalu ekspor sebagai PDF atau pilih halaman untuk PNG dan JPG.
-- Catat DP, pembayaran penuh, atau koreksi pada transaksi yang sama. Nominal tagihan sisa berasal dari saldo invoice.
-- Surat Resmi adalah template bawaan. Pilih tanda tangan dan stempel per dokumen, tinjau hasil A4, lalu terbitkan. Dokumen terbit mempertahankan template dan pilihan gambar saat penerbitan.
-- Simpan draf antarperangkat, ekspor arsip ke Excel atau CSV, atau unduh cadangan JSON dari Pengaturan.
-- Kunci layar dengan PIN atau keluar untuk mengakhiri sesi pada perangkat yang digunakan.
+## Dokumen dan pembayaran
 
-## Pengembangan
+- Pilih template dan lihat perubahan pada pratinjau A4. Surat Resmi dipilih secara default. Tanda tangan, stempel, dan ruang meterai dapat diatur per dokumen.
+- Invoice dicatat lunas saat diterbitkan secara default. Matikan opsi ini untuk menerima DP atau menagih sisa pembayaran. Nota dicatat lunas saat diterbitkan.
+- Unduh PDF A4, PNG, atau JPG dari dokumen terbit. Arsip bisa diekspor ke Excel atau CSV. Cadangan data JSON tersedia di Pengaturan.
 
-Gunakan Node.js 24 dan jalankan:
+## Penyimpanan produksi
+
+Deployment produksi menyimpan draf, dokumen, riwayat pembayaran, profil, dan gambar pengesahan di **Vercel Blob privat**. PDF dan gambar ekspor dibuat saat diminta. Satu ruang portofolio memakai satu arsip JSON dengan batas 1.200.000 karakter. Panjang rincian, jumlah item, dan ukuran gambar menentukan berapa banyak dokumen yang muat.
+
+Browser mengenali ruang melalui cookie pada alamat yang dipakai. PIN membuka arsip pada browser tersebut. Browser lain, profil browser baru, atau perpindahan antara domain utama dan domain bawaan Vercel akan membuka ruang terpisah. Simpan kode pemulihan PIN dan unduh cadangan sebelum menghapus data situs.
+
+## Menjalankan secara lokal
+
+Gunakan Node.js 24.
 
 ```sh
 npm ci
@@ -20,24 +26,19 @@ npm run check
 npm run dev
 ```
 
-Preview lokal menggunakan SQLite dalam memori dengan identitas pengujian. Setiap restart membuat workspace uji baru. Tes mencakup penghitungan DP, penerbitan dokumen, PDF banyak halaman, proteksi akses, penukaran sesi satu kali, dan logout.
+Buka `http://localhost:5173`. Server pengembangan memakai SQLite dalam memori dan identitas lokal. Data uji dimulai ulang saat server dihentikan. `npm run check` membangun aplikasi, memeriksa TypeScript, dan menjalankan tes model dokumen, ekspor, serta akses API.
 
-## Struktur
+## Struktur repositori
 
-| Direktori | Isi |
+| Jalur | Isi |
 | --- | --- |
-| `src/` | React, editor dokumen, arsip, pembayaran, dan PDF |
-| `worker/` | API, validasi akses, dan transaksi Cloudflare D1 |
-| `drizzle/` | Migrasi SQL D1 |
-| `api/` dan `shared/` | Gateway Vercel dan utilitas sesi |
-| `tests/` | Tes alur dokumen dan autentikasi |
+| `src/` | Antarmuka React, editor, model dokumen, dan ekspor |
+| `api/`, `shared/` | Vercel Function, sesi PIN, dan adapter Blob |
+| `worker/`, `drizzle/` | Backend Cloudflare D1 dan migrasi SQL untuk deployment privat |
+| `tests/` | Tes dokumen, sesi, dan penyimpanan |
 
-## Deploy
+## Deployment
 
-`npm run build` menghasilkan frontend di `build-client/`. Konfigurasi Vercel terdapat di `vercel.json`. Backend Cloudflare memakai hasil `npm run build:worker` dan migrasi SQL sesuai urutan.
+Hubungkan repositori ke Vercel dan gunakan Node.js 24. `vercel.json` menjalankan `npm run build:vercel`, yang membangun frontend ke `build-client/` dan mengemas modul untuk Vercel Function. Produksi membutuhkan private Blob store yang terhubung ke project atau `BLOB_READ_WRITE_TOKEN` pada environment Production. Pemeriksaan awal backend tersedia di `/api/ready`.
 
-Pada deployment privat, gateway Vercel meneruskan permintaan ke backend yang sama setelah identitas pemilik diverifikasi. Kode penukaran sesi hanya bisa dipakai sekali, dan akses data tetap membutuhkan PIN. Konfigurasikan `BENGKEL_SITE_ORIGIN`, `BENGKEL_SITE_SERVICE_TOKEN`, `BENGKEL_BRIDGE_SECRET`, dan `BENGKEL_BRIDGE_ORIGINS` melalui environment hosting. Backend memerlukan `BENGKEL_BRIDGE_SECRET` dan daftar origin yang sama. Gunakan alamat HTTPS yang persis, dipisahkan koma. Konfigurasi akun dan database tersimpan di layanan hosting.
-
-Deployment Preview dengan Vercel Authentication dapat menjalankan mode uji nonkomersial di domain `vercel.app`. Build ini memerlukan `VERCEL_ENV=preview` dari Vercel. Build Vercel mengemas model dokumen ke modul backend sebelum Function dipublikasikan. Mode uji menyimpan data contoh di IndexedDB pada browser pengguna. Workspace privat menjalankan akses akun, PIN, dan API seperti biasa.
-
-Deployment produksi di `bengkel.satuarah.click` dan domain bawaan Vercel memakai private Vercel Blob. Aplikasi mengikat arsip portofolio pada cookie browser per alamat dan meminta PIN untuk membuka atau mengubahnya. PIN dan token sesi tersimpan dalam bentuk hash. Fungsi Vercel memakai kredensial dari koneksi Blob dan menulis bersyarat dengan ETag. Workspace privat pada Cloudflare D1 mempunyai database dan akun sendiri.
+Deployment Preview di domain bawaan Vercel memakai data contoh dan menyimpan perubahan di IndexedDB. Cloudflare D1 dan akses melalui akun ChatGPT digunakan oleh deployment privat yang terpisah. Adapter tersebut memakai `BENGKEL_SITE_ORIGIN`, `BENGKEL_SITE_SERVICE_TOKEN`, `BENGKEL_BRIDGE_SECRET`, dan `BENGKEL_BRIDGE_ORIGINS`. Simpan nilainya di environment hosting.

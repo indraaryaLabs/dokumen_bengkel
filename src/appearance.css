@@ -61,36 +61,79 @@
 .archive-export { gap:6px; padding-inline:11px; font-size:.78rem; }
 .list-controls { min-width:0; }
 
-.lock-layout { min-height:100dvh; background:var(--paper); }
-.lock-content { padding:22px clamp(20px,4vw,60px); }
-.lock-top { display:flex; justify-content:space-between; align-items:center; gap:12px; }
+.pin-screen {
+  grid-template-columns:minmax(0,1fr);
+  grid-template-areas:'top' 'identity' 'card' 'footer';
+  grid-template-rows:auto auto auto 1fr;
+  gap:17px;
+  padding:max(18px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));
+}
+.pin-screen > * { width:min(100%,410px); justify-self:center; min-width:0; }
+.lock-top { grid-area:top; display:flex; justify-content:space-between; align-items:center; gap:12px; }
 .lock-top > span:last-child { font-size:.75rem; color:var(--muted); flex-shrink:0; }
-.lock-content .lock-card { width:min(100%,410px); margin:auto; padding-block:30px; }
-.lock-card h1 { font-size:clamp(2.05rem,4vw,3.05rem); }
+.pin-screen .lock-card { grid-area:card; padding:0; }
+.pin-screen .lock-footer { grid-area:footer; align-self:end; }
+.lock-card h1 { font-size:clamp(1.9rem,4vw,3.05rem); }
 .lock-card .lock-context { color:var(--muted); }
-.lock-content .lock-form { margin-top:15px; }
-.lock-content .pin-entry { padding-inline:16px; background:var(--input); }
-.lock-content .lock-submit { min-height:52px; padding-inline:17px; }
-.lock-identity { display:none; }
+.pin-screen .lock-form { margin-top:10px; gap:9px; }
+.pin-screen .pin-entry { padding-inline:16px; background:var(--input); }
+.pin-screen .lock-submit { min-height:48px; padding-inline:17px; }
+.pin-screen .PIN-reset { min-height:44px; margin-block:-4px; }
+.pin-keypad { display:none; }
+.lock-identity {
+  grid-area:identity; display:grid; grid-template-columns:minmax(0,1.1fr) minmax(0,1fr); align-items:center;
+  gap:12px; height:100px; min-height:0; padding:0 14px; overflow:hidden; border-radius:13px;
+  background:#242424; color:#f5f5f5;
+}
+.identity-body strong { display:block; font-size:.88rem; line-height:1.2; font-weight:580; letter-spacing:-.025em; }
+.identity-body p { margin-top:5px; color:#c5c5c5; font-size:.7rem; line-height:1.35; }
+.lock-paper { align-self:start; min-height:128px; margin-top:13px; padding:9px; min-width:0; background:#fafafa; color:#252525; border-radius:3px; box-shadow:0 0 0 1px #ffffff1f,0 12px 24px #0005; }
+.lock-paper-header { display:flex; justify-content:space-between; align-items:baseline; gap:4px; border-bottom:1px solid #777; padding-bottom:6px; font-size:.43rem; line-height:1.15; }
+.lock-paper-header strong { font-size:.68rem; letter-spacing:-.04em; }
+.lock-paper-contact { display:flex; gap:12px; padding-block:7px; }
+.lock-paper :is(.lock-paper-contact,.lock-paper-lines,.lock-paper-total) i { display:block; height:2px; background:#dedede; }
+.lock-paper-contact i { width:30%; }
+.lock-paper-lines { display:grid; gap:4px; border-block:1px solid #d2d2d2; padding-block:5px; }
+.lock-paper-lines i:nth-child(2n) { width:79%; }
+.lock-paper-total { display:grid; gap:4px; margin:7px 0 0 auto; width:42%; }
+.lock-paper-total i:last-child { height:6px; background:#ebebeb; }
+@media (max-width:699px), (any-pointer:coarse) {
+  .pin-keypad { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:5px; }
+  .pin-keypad button {
+    display:grid; place-items:center; min-height:44px; border:1px solid var(--line); border-radius:9px;
+    background:var(--input); color:var(--text); font:inherit; font-size:1.15rem; font-variant-numeric:tabular-nums;
+    touch-action:manipulation;
+  }
+  .pin-keypad button:active { background:var(--hover); border-color:var(--muted); }
+  .pin-keypad .pin-keypad-field,.pin-keypad .pin-keypad-delete { background:transparent; color:var(--muted); font-size:.73rem; }
+  .pin-keypad-zero { grid-column:2; }
+  .pin-keypad-delete { grid-column:3; }
+  .pin-screen .pin-entry[data-keypad-target] { border-color:var(--muted); }
+}
 @media (max-width:550px) {
   .archive-heading { align-items:start; flex-wrap:wrap; }
   .list-controls { flex-wrap:wrap; justify-content:start; }
   .list-controls .search-field { flex:1 1 100%; }
 }
 @media (min-width:900px) {
-  .lock-layout { grid-template-columns:minmax(0,1fr) minmax(0,.94fr); }
-  .lock-identity { display:grid; grid-template-rows:auto 1fr; justify-items:center; align-content:center; gap:24px; min-width:0; min-height:0; margin:14px 14px 14px 0; padding:clamp(38px,6vw,84px) 28px 18px; border-radius:25px; background:#242424; color:#f5f5f5; }
+  .pin-screen {
+    grid-template-columns:minmax(0,1fr) minmax(0,.94fr); grid-template-rows:auto 1fr auto;
+    grid-template-areas:'top identity' 'card identity' 'footer identity'; column-gap:clamp(30px,6vw,100px);
+    padding:14px 14px 14px clamp(26px,5vw,75px);
+  }
+  .pin-screen .lock-top { width:100%; padding-top:8px; }
+  .pin-screen .lock-identity { grid-template-columns:minmax(0,1fr); grid-template-rows:auto 1fr; justify-items:center; gap:24px; align-self:stretch; width:100%; height:auto; padding:clamp(38px,6vw,84px) 28px 18px; border-radius:25px; }
+  .pin-screen .lock-card { padding-block:30px; }
+  .pin-screen .lock-form { margin-top:17px; }
   .identity-body { max-width:360px; justify-self:center; text-align:center; }
-  .identity-body h2 { font-size:clamp(1.9rem,3.3vw,3rem); line-height:1.08; font-weight:585; letter-spacing:-.06em; }
+  .identity-body strong { font-size:clamp(1.9rem,3.3vw,3rem); line-height:1.08; letter-spacing:-.06em; }
   .identity-body p { margin-top:9px; color:#c5c5c5; font-size:.9rem; }
   .lock-paper { align-self:end; width:min(100%,380px); min-height:320px; padding:25px; margin-bottom:-52px; background:#fafafa; color:#252525; border-radius:3px; box-shadow:0 0 0 1px #ffffff1f,0 20px 50px #0005; }
   .lock-paper-header { display:flex; justify-content:space-between; align-items:baseline; gap:8px; border-bottom:1px solid #777; padding-bottom:13px; font-size:.78rem; }
   .lock-paper-header strong { font-size:1.32rem; letter-spacing:-.04em; }
   .lock-paper-contact { display:flex; gap:20px; padding-block:20px; }
-  .lock-paper :is(.lock-paper-contact,.lock-paper-lines,.lock-paper-total) i { display:block; height:6px; background:#dedede; }
-  .lock-paper-contact i { width:30%; }
+  .lock-paper :is(.lock-paper-contact,.lock-paper-lines,.lock-paper-total) i { height:6px; }
   .lock-paper-lines { display:grid; gap:9px; border-block:1px solid #d2d2d2; padding-block:10px; }
-  .lock-paper-lines i:nth-child(2n) { width:79%; }
   .lock-paper-total { display:grid; gap:7px; margin:22px 0 0 auto; width:42%; }
   .lock-paper-total i:last-child { height:17px; background:#ebebeb; }
 }
