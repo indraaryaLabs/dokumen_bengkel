@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { PDFDocument } from 'pdf-lib'
-import { apply, balances, cleanState, createFrom, defaultProfile, docTotal, newDocument, newLine, statusFor, today } from '../src/model.ts'
+import { apply, balances, cleanState, createFrom, defaultProfile, docTotal, newDocument, newLine, paperTemplate, statusFor, today } from '../src/model.ts'
+import { documentTemplates, templateChoices } from '../src/document-templates.ts'
 import { BUSINESS_NAME } from '../src/branding.ts'
 import { documentFile } from '../src/pdf.ts'
 import { filterArchive, invoiceQueue, nextDocument } from '../src/ledger.ts'
@@ -45,7 +46,7 @@ test('DP dari estimasi dibawa ke satu invoice dan dokumen sisa dibekukan saat di
   const receipt = state.docs[0]
   assert.equal(receipt.snapshot.paid, 12_500_000)
   assert.equal(receipt.snapshot.history.length, 2)
-  assert.equal(receipt.snapshot.templateVersion, 2)
+  assert.equal(receipt.snapshot.templateVersion, 3)
   assert.equal(invoiceQueue(state).length, 0)
   assert.equal(nextDocument(state, invoice, 'receipt')?.id, receipt.id)
   assert.throws(() => issue(state, createFrom(invoice, 'receipt')), /sudah terbit/)
@@ -98,6 +99,38 @@ test('nama penerbit baru berlaku untuk draf dan PDF dengan profil lama', async (
   const pdf = await documentFile(published, state)
   const parsed = await PDFDocument.load(await pdf.arrayBuffer())
   assert.equal(parsed.getAuthor(), BUSINESS_NAME)
+})
+
+test('lima template tersimpan pada draf, diterbitkan ke PDF A4, dan dibekukan di arsip', async () => {
+  for (const template of templateChoices) {
+    const draft = { ...sample('invoice'), template }
+    const saved = apply(initial, { type: 'save', doc: draft, expected: 0 }, id())
+    assert.equal(saved.docs[0].template, template)
+    const issued = issue(saved, saved.docs[0])
+    const invoice = issued.docs[0]
+    assert.equal(invoice.snapshot.template, template)
+    assert.equal(paperTemplate({ ...invoice, template: 'invalid' }), template)
+    assert.equal(createFrom(invoice, 'invoice', true).template, template)
+    const pdf = await PDFDocument.load(await (await documentFile(invoice, issued)).arrayBuffer())
+    assert.equal(pdf.getKeywords(), documentTemplates[template].name)
+    assert.equal(pdf.getPageCount(), 1)
+    assert.deepEqual(Object.values(pdf.getPage(0).getSize()).map(Math.round), [595, 842])
+    const archived = { ...invoice, snapshot: { ...invoice.snapshot, templateVersion: 2 } }
+    assert.equal(paperTemplate(archived), null)
+    const previous = await PDFDocument.load(await (await documentFile(archived, issued)).arrayBuffer())
+    assert.equal(previous.getKeywords(), undefined)
+  }
+  const invalid = issue(initial, { ...sample('invoice'), template: '__proto__' })
+  assert.equal(invalid.docs[0].snapshot.template, 'standar')
+})
+
+test('item dengan spesifikasi panjang dapat berlanjut ke halaman berikutnya', async () => {
+  const draft = sample('invoice')
+  draft.template = 'bingkai'
+  draft.lines[0].detail = 'Ukur poros.\n'.repeat(59) + 'Periksa hasil akhir.'
+  const issued = issue(initial, draft)
+  const pdf = await PDFDocument.load(await (await documentFile(issued.docs[0], issued)).arrayBuffer())
+  assert.ok(pdf.getPageCount() > 1)
 })
 
 test('PDF A4 mempertahankan ukuran dan item panjang melintasi beberapa halaman', async () => {

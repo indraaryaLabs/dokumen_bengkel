@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowLeft, ArrowRight, ChevronDown, CircleCheck, Ellipsis, Eye, PencilLine, Plus, Trash2 } from 'lucide-react'
-import { balances, documentKinds, lineTotal, MAX_MONEY, newLine, paperTitle, paymentMethods, rupiah, units, type Customer, type Doc, type Line, type Method, type State } from './model'
+import { ArrowLeft, ArrowRight, ChevronDown, CircleCheck, Ellipsis, Eye, LayoutTemplate, PencilLine, Plus, Trash2 } from 'lucide-react'
+import { balances, documentKinds, lineTotal, MAX_MONEY, newLine, paperTemplate, paperTitle, paymentMethods, rupiah, units, type Customer, type Doc, type Line, type Method, type State } from './model'
 import { BUSINESS_NAME } from './branding'
 import { Dialog, ErrorText } from './ui'
 import { DocumentPaper } from './DocumentPaper'
+import { DraftPdf } from './DraftPdf'
+import { TemplatePicker } from './TemplatePicker'
+import { defaultDocumentTemplate, documentTemplates, type DocumentTemplate } from './document-templates'
 import type { Commit } from './Workspace'
 import { changeView } from './motion'
 
@@ -26,6 +29,7 @@ export function Editor({ initial, state, customers, savedLines, commit, onBack, 
   const [busy, setBusy] = useState(false)
   const [discard, setDiscard] = useState(false)
   const [draftMenu, setDraftMenu] = useState(false)
+  const [choosingTemplate, setChoosingTemplate] = useState(false)
   const [picking, setPicking] = useState<'customer' | 'item' | null>(null)
   const form = useRef<HTMLFormElement>(null)
   const focusLine = useRef('')
@@ -58,7 +62,15 @@ export function Editor({ initial, state, customers, savedLines, commit, onBack, 
   }, [doc.lines, preview])
 
   function showPreview(next: boolean) {
-    if (next !== preview) changeView(() => setPreview(next), '.editor-grid')
+    if (next !== preview) changeView(() => setPreview(next), '.editor-grid', 760)
+  }
+
+  function useTemplate(template: DocumentTemplate) {
+    changeView(() => {
+      if (template !== paperTemplate(current.current)) write({ template })
+      setPreview(true)
+      setChoosingTemplate(false)
+    }, '.editor-grid', 1080)
   }
 
   function submit() {
@@ -155,6 +167,7 @@ export function Editor({ initial, state, customers, savedLines, commit, onBack, 
   const source = state.docs.find(item => item.id === doc.source)
   const isSettlement = doc.kind === 'balance' || doc.kind === 'receipt'
   const header = paperTitle(doc)
+  const template = paperTemplate(doc) ?? defaultDocumentTemplate
   const knownInvoices = state.docs.filter(item => item.kind === 'invoice' && item.issuedAt && !item.supersededBy)
 
   return <main className="content editor-page">
@@ -163,9 +176,12 @@ export function Editor({ initial, state, customers, savedLines, commit, onBack, 
         <button className="back" onClick={leave}><ArrowLeft size={17} /> {backLabel}</button>
         <div className="editor-status"><span className="muted saved-note" role="status">{notice === 'Draf tersimpan' && <CircleCheck size={16} />}{notice || 'Draf baru'}</span><button type="button" className="icon-btn" aria-label="Opsi draf" onClick={() => setDraftMenu(true)}><Ellipsis size={20} /></button></div>
       </div>
-      <div className="editor-switch" role="group" aria-label="Mode editor">
-        <button type="button" aria-pressed={!preview} onClick={() => showPreview(false)}><PencilLine size={15} /> Edit dokumen</button>
-        <button type="button" aria-pressed={preview} onClick={() => showPreview(true)}><Eye size={16} /> Pratinjau PDF</button>
+      <div className="editor-tools">
+        <div className="editor-switch" role="group" aria-label="Mode editor">
+          <button type="button" aria-pressed={!preview} onClick={() => showPreview(false)}><PencilLine size={15} /> Edit dokumen</button>
+          <button type="button" aria-pressed={preview} onClick={() => showPreview(true)}><Eye size={16} /> Pratinjau PDF</button>
+        </div>
+        <button type="button" className="template-control" onClick={() => setChoosingTemplate(true)} aria-label={'Pilih template, saat ini ' + documentTemplates[template].name} aria-haspopup="dialog"><LayoutTemplate size={16} /><span>{documentTemplates[template].name}</span><ChevronDown size={13} /></button>
       </div>
     </header>
     <div className="editor-grid">
@@ -239,7 +255,7 @@ export function Editor({ initial, state, customers, savedLines, commit, onBack, 
         </section>
       </form>
       {preview && <section className="editor-preview" aria-label="Pratinjau PDF">
-        <div className="preview-label"><span>Pratinjau dokumen</span><span className="ref">A4</span></div>
+        <div className="preview-label"><span>{documentTemplates[template].name} <span className="ref">· A4</span></span><DraftPdf doc={doc} state={state} /></div>
         <DocumentPaper doc={doc} state={state} />
       </section>}
     </div>
@@ -251,6 +267,7 @@ export function Editor({ initial, state, customers, savedLines, commit, onBack, 
       <span className="editor-total"><small>{doc.kind === 'balance' ? 'Sisa tagihan' : doc.kind === 'receipt' || doc.kind === 'note' ? 'Total dibayar' : 'Total dokumen'}</small><strong>{rupiah(doc.kind === 'balance' ? amounts.remaining : amounts.total)}</strong></span>
       <button className="button primary" form="document-editor" type="submit" disabled={busy}>{busy ? 'Menerbitkan…' : 'Terbitkan PDF'}<ArrowRight size={16} /></button>
     </div></div>
+    {choosingTemplate && <TemplatePicker current={template} apply={useTemplate} close={() => setChoosingTemplate(false)} />}
     {draftMenu && <Dialog title="Opsi draf" onClose={() => setDraftMenu(false)}><div className="choices">
       <button className="choice" onClick={() => { setDraftMenu(false); void persist().catch(() => undefined) }}>Simpan draf</button>
       <button className="choice" onClick={() => { setDraftMenu(false); setDiscard(true) }}>Buang draf</button>

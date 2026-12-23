@@ -33,7 +33,7 @@ export function Dialog({ title, children, onClose, className = '', dismissible =
     timer.current = window.setTimeout(() => {
       setLeaving(false)
       onClose()
-    }, 230)
+    }, 320)
   }
   return <dialog ref={node} aria-label={title} className={'dialog ' + className} data-leaving={leaving || undefined}
     onCancel={event => { event.preventDefault(); dismiss() }}

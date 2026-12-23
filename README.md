@@ -6,7 +6,7 @@ Ruang kerja privat untuk menyiapkan estimasi, invoice, nota, tagihan sisa, dan b
 
 - Terbitkan dokumen sebagai PDF A4, lalu unduh atau bagikan dari perangkat.
 - Catat DP, pembayaran penuh, atau koreksi pada transaksi yang sama. Nominal tagihan sisa berasal dari saldo invoice.
-- Buka kembali PDF lama dengan format saat terbit. Dokumen baru menggunakan template yang tersimpan pada setiap snapshot.
+- Pilih salah satu dari lima template, unduh PDF draf A4 dari pratinjau, dan terbitkan. Arsip menyimpan snapshot template saat terbit.
 - Simpan draf antarperangkat, ekspor arsip ke CSV, atau unduh cadangan JSON dari Pengaturan.
 - Kunci layar dengan PIN atau keluar untuk mengakhiri sesi pada perangkat yang digunakan.
 

@@ -1,7 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { ArrowLeft, Check, Copy, Download, Ellipsis, FilePenLine, FilePlus2, Link2, MessageCircle, Share2, Wallet } from 'lucide-react'
-import { activeInvoice, balances, currentPaid, formatDate, ledgerEntries, normalizedPhone, paperTitle, paymentMethods, rupiah, today, type Doc, type Method, type State } from './model'
+import { activeInvoice, balances, currentPaid, formatDate, ledgerEntries, normalizedPhone, paperTemplate, paperTitle, paymentMethods, rupiah, today, type Doc, type Method, type State } from './model'
 import { Dialog, ErrorText, KindIcon, Status } from './ui'
+import { documentTemplates } from './document-templates'
 import { DocumentPaper } from './DocumentPaper'
 import { nextDocument } from './ledger'
 import { MoneyInput } from './Editor'
@@ -23,6 +24,7 @@ export function DocumentView({ doc, state, commit, onBack, onDuplicate, onRevise
   const invoice = activeInvoice(state, doc.ledger)
   const unpaid = balances(invoice ?? doc, state).remaining
   const paid = currentPaid(state, doc.ledger)
+  const template = paperTemplate(doc)
   const canPay = !doc.supersededBy && (doc.kind === 'invoice' || doc.kind === 'estimate') && unpaid > 0
   const related = state.docs.filter(item => item.id !== doc.id && item.ledger === doc.ledger)
   const history = ledgerEntries(state, doc.ledger).slice().reverse()
@@ -117,7 +119,7 @@ export function DocumentView({ doc, state, commit, onBack, onDuplicate, onRevise
           </button>)}</div>
         </section>}
       </aside>
-      <div className="detail-paper"><div className="preview-label"><span>{doc.snapshot?.templateVersion ? 'Dokumen terbit' : 'Isi dokumen · format lama'}</span><span className="ref">PDF / A4</span></div><DocumentPaper doc={doc} state={state} /></div>
+      <div className="detail-paper"><div className="preview-label"><span>{template ? documentTemplates[template].name : doc.snapshot?.templateVersion ? 'Dokumen terbit' : 'Isi dokumen · format lama'}</span><span className="ref">PDF / A4</span></div><DocumentPaper doc={doc} state={state} /></div>
     </div>
     {options && <Dialog title="Aksi dokumen" onClose={() => setOptions(false)}><div className="choices">
       <button className="choice" onClick={() => { download(); setOptions(false) }} disabled={!file}><Download size={18} /> <strong>Unduh PDF</strong></button>

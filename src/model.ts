@@ -1,4 +1,5 @@
 import { BUSINESS_NAME } from './branding.ts'
+import { defaultDocumentTemplate, normalizeTemplate, type DocumentTemplate } from './document-templates.ts'
 
 export const documentKinds = {
   estimate: { label: 'Estimasi Harga', short: 'Estimasi', prefix: 'EST', description: 'Penawaran sebelum pekerjaan dimulai.' },
@@ -21,10 +22,10 @@ export type Profile = {
 export type Customer = { name: string; phone: string; address: string }
 export type Line = { id: string; label: string; detail: string; qty: string; unit: string; price: number }
 export type Entry = { id: string; ledger: string; amount: number; method: Method; date: string; note: string; reverses: string }
-export type Snapshot = { profile: Profile; total: number; paid: number; remaining: number; history: Entry[]; reference: string; templateVersion?: number }
+export type Snapshot = { profile: Profile; total: number; paid: number; remaining: number; history: Entry[]; reference: string; templateVersion?: number; template?: DocumentTemplate }
 export type Doc = {
   id: string; kind: Kind; ledger: string; source: string; revises: string; supersededBy: string; version: number
-  title: string; customer: Customer; lines: Line[]; date: string; due: string; lead: string; description: string
+  template?: DocumentTemplate; title: string; customer: Customer; lines: Line[]; date: string; due: string; lead: string; description: string
   quote: boolean; method: Method; reference: string; externalTotal: number; externalPaid: number
   number: string; issuedAt: string; updatedAt: string; snapshot: Snapshot | null
 }
@@ -52,7 +53,7 @@ export function newLine(): Line {
 export function newDocument(kind: Kind): Doc {
   const id = crypto.randomUUID()
   return {
-    id, kind, ledger: id, source: '', revises: '', supersededBy: '', version: 0, title: '',
+    id, kind, ledger: id, source: '', revises: '', supersededBy: '', version: 0, template: defaultDocumentTemplate, title: '',
     customer: { name: '', phone: '', address: '' }, lines: ['estimate', 'invoice', 'note'].includes(kind) ? [newLine()] : [],
     date: today(), due: '', lead: '', description: '', quote: false, method: 'Transfer', reference: '',
     externalTotal: 0, externalPaid: 0, number: '', issuedAt: '', updatedAt: '', snapshot: null,
@@ -62,7 +63,7 @@ export function newDocument(kind: Kind): Doc {
 export function createFrom(source: Doc, kind: Kind, revise = false): Doc {
   const doc = newDocument(kind)
   return {
-    ...doc, title: source.title, customer: { ...source.customer }, description: source.description,
+    ...doc, template: normalizeTemplate(source.snapshot?.template ?? source.template), title: source.title, customer: { ...source.customer }, description: source.description,
     lines: ['invoice', 'estimate', 'note'].includes(kind) ? source.lines.map(line => ({ ...line, id: crypto.randomUUID() })) : [],
     quote: revise && source.quote, due: revise ? source.due : '', lead: source.lead, method: source.method,
     ledger: source.ledger, source: revise ? source.source : source.id, revises: revise ? source.id : '',
@@ -117,6 +118,13 @@ export function sameSettlement(previous: Snapshot | null, current: Snapshot) {
     previous.history.length !== current.history.length) return false
   const entries = new Set(current.history.map(entry => entry.id))
   return previous.history.every(entry => entries.has(entry.id))
+}
+
+export function paperTemplate(doc: Doc) {
+  if (doc.snapshot) return doc.snapshot.templateVersion && doc.snapshot.templateVersion >= 3
+    ? normalizeTemplate(doc.snapshot.template)
+    : null
+  return normalizeTemplate(doc.template)
 }
 
 export function paperTitle(doc: Doc) {
@@ -185,7 +193,7 @@ function cleanDoc(state: State, input: Doc, old: Doc | undefined, stamp: string)
   })) : []
   return {
     id: input.id, kind, ledger, source, revises, supersededBy: '', version: (old?.version ?? 0) + 1,
-    title: trim(input.title, 200), customer: {
+    template: normalizeTemplate(input.template ?? old?.template), title: trim(input.title, 200), customer: {
       name: trim(input.customer?.name, 150), phone: trim(input.customer?.phone, 35), address: trim(input.customer?.address, 400),
     }, lines, date: validDate(input.date) ? input.date : today(), due: validDate(input.due) ? input.due : '',
     lead: trim(input.lead, 120), description: trim(input.description, 1200), quote: input.quote === true,
@@ -250,7 +258,7 @@ export function apply(state: State, action: Action, operation: string, stamp = n
         next.entries.push({ id: operation, ledger: doc.ledger, amount: docTotal(doc), date: doc.date,
           method: doc.method, note: 'Pembayaran nota', reverses: '' })
       }
-      doc.snapshot = { ...balances(doc, next), templateVersion: 2 }
+      doc.snapshot = { ...balances(doc, next), templateVersion: 3, template: doc.template }
       if (doc.revises) next.docs = next.docs.map(item => item.id === doc.revises ? { ...item, supersededBy: doc.id } : item)
     }
     next.docs = [doc, ...next.docs.filter(item => item.id !== doc.id)]
