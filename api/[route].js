@@ -7,7 +7,8 @@ export default {
   fetch(request) {
     const url = new URL(request.url)
     const path = url.pathname.split('/').filter(Boolean).at(-1)
-    if (process.env.VERCEL_ENV === 'production' && url.hostname.endsWith('.vercel.app') && (process.env.BLOB_STORE_ID || process.env.BLOB_READ_WRITE_TOKEN)) {
+    const portfolioHost = url.hostname === 'bengkel.satuarah.click' || url.hostname.endsWith('.vercel.app')
+    if (process.env.VERCEL_ENV === 'production' && portfolioHost && (process.env.BLOB_STORE_ID || process.env.BLOB_READ_WRITE_TOKEN)) {
       return portfolio(request, path)
     }
     return gateway(request, path)
