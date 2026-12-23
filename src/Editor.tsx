@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowLeft, ArrowRight, ChevronDown, CircleCheck, Ellipsis, Check, LayoutTemplate, PencilLine, Plus, Trash2 } from 'lucide-react'
+import { ArrowLeft, ArrowRight, ChevronDown, CircleCheck, Download, Ellipsis, Check, LayoutTemplate, PencilLine, Plus, Trash2 } from 'lucide-react'
 import { balances, documentKinds, lineTotal, MAX_MONEY, newLine, paperTemplate, paperTitle, paymentMethods, rupiah, units, validateIssue, type Customer, type Doc, type Line, type Method, type State } from './model'
 import { Dialog, ErrorText } from './ui'
-import { DocumentPaper } from './DocumentPaper'
-import { DraftExport } from './DraftPdf'
+import { ExportDialog } from './ExportDialog'
+import { PrintPreview, usePrintDocument } from './PrintPreview'
 import { TemplatePicker } from './TemplatePicker'
 import { defaultDocumentTemplate, printEditions, type DocumentTemplate } from './document-templates'
 import type { Commit } from './Workspace'
@@ -30,6 +30,8 @@ export function Editor({ initial, state, customers, savedLines, commit, onBack, 
   const [draftMenu, setDraftMenu] = useState(false)
   const [choosingTemplate, setChoosingTemplate] = useState(false)
   const [picking, setPicking] = useState<'customer' | 'item' | null>(null)
+  const [exporting, setExporting] = useState(false)
+  const print = usePrintDocument(doc, state, preview)
   const form = useRef<HTMLFormElement>(null)
   const focusLine = useRef('')
   const current = useRef(initial)
@@ -66,8 +68,8 @@ export function Editor({ initial, state, customers, savedLines, commit, onBack, 
     history.replaceState(history.state, '', location.pathname + location.search + '#dokumen/' + current.current.id + suffix)
     changeView(() => {
       setPreview(next)
-      window.scrollTo({ top: 0, behavior: 'instant' })
     }, '.editor-grid', 590)
+    window.scrollTo({ top: 0, behavior: 'instant' })
     requestAnimationFrame(() => document.getElementById(next ? 'review-title' : 'editor-title')?.focus({ preventScroll: true }))
   }
 
@@ -85,7 +87,7 @@ export function Editor({ initial, state, customers, savedLines, commit, onBack, 
     setBusy(true); setError('')
     try {
       validateIssue(current.current, state)
-      await persist()
+      await persist(true)
       showPreview(true)
     } catch (caught) {
       setError((caught as Error).message)
@@ -110,10 +112,10 @@ export function Editor({ initial, state, customers, savedLines, commit, onBack, 
     autosave.current = window.setTimeout(() => { void persist().catch(() => undefined) }, 720)
   }
 
-  async function persist(): Promise<Doc> {
+  async function persist(force = false): Promise<Doc> {
     window.clearTimeout(autosave.current)
     if (pipeline.current) await pipeline.current
-    if (changed.current === saved.current) return { ...current.current, version: version.current }
+    if (changed.current === saved.current && (!force || version.current)) return { ...current.current, version: version.current }
     const mark = changed.current
     const source = current.current
     if (mounted.current) setNotice('Menyimpan draf…')
@@ -274,8 +276,11 @@ export function Editor({ initial, state, customers, savedLines, commit, onBack, 
         </section>
       </form>
       {preview && <section className="editor-preview" aria-label="Pratinjau dokumen">
-        <div className="preview-label"><span>{header} <span className="ref">· Draf</span></span><DraftExport doc={doc} state={state} /></div>
-        <DocumentPaper doc={doc} state={state} />
+        <div className="preview-label"><span>{header} <span className="ref">· Draf</span></span>
+          <button type="button" className="text-button draft-pdf-link" disabled={!print.file && !print.error} onClick={() => print.error ? print.retry() : setExporting(true)}><Download size={16} /> {print.error ? 'Coba lagi' : 'Ekspor draf'}</button>
+        </div>
+        {print.error ? <ErrorText error={print.error} /> : <PrintPreview doc={doc} state={state} file={print.file} />}
+        {exporting && print.file && <ExportDialog source={print.file} onClose={() => setExporting(false)} />}
       </section>}
     </div>
     {error && <div id="editor-error" className="editor-error" tabIndex={-1}>

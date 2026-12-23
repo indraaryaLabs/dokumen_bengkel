@@ -34,7 +34,11 @@ export async function composeEditionFive(doc: Doc, state: State) {
   const issuer = money.profile
   const company = issuer.name || BUSINESS_NAME
   const hasRows = doc.kind === 'estimate' || doc.kind === 'invoice' || doc.kind === 'note'
-  const columns = { description: edge + 9, quantity: edge + 340, price: edge + 423, subtotal: rightEdge - 9 }
+  const columns = { description: edge + 9, quantity: edge + 328, price: edge + 420, subtotal: rightEdge - 9 }
+  const rowLeading = 14
+  const rowGap = 11
+  const headerDepth = 26
+  const fullTableDepth = height - edge - 31 - headerDepth - bottom
   let page = pdf.addPage([width, height])
   let y = height - edge
   pdf.setTitle((doc.number || 'Draf') + ' · ' + doc.title)
@@ -45,9 +49,15 @@ export async function composeEditionFive(doc: Doc, state: State) {
     if (value) page.drawText(pdfText(value, font).replace(/\n/g, ' '), { x, y: baseline, size, font, color })
   }
 
-  function right(value: string, x: number, baseline: number, size = 10, font = regular, color = ink) {
-    const measured = font.widthOfTextAtSize(pdfText(value, font), size)
-    draw(value, x - measured, baseline, size, font, color)
+  function fit(value: string, max: number, size: number, font: PDFFont) {
+    const measured = font.widthOfTextAtSize(pdfText(value, font).replace(/\n/g, ' '), size)
+    return measured > max ? size * max / measured : size
+  }
+
+  function right(value: string, x: number, baseline: number, size = 10, font = regular, color = ink, max = contentWidth) {
+    const fitted = fit(value, max, size, font)
+    const measured = font.widthOfTextAtSize(pdfText(value, font).replace(/\n/g, ' '), fitted)
+    draw(value, x - measured, baseline, fitted, font, color)
   }
 
   function centered(value: string, baseline: number, size: number, font: PDFFont, color = ink) {
@@ -82,19 +92,19 @@ export async function composeEditionFive(doc: Doc, state: State) {
   // Each theme gives the document a different first-page masthead and hierarchy.
   if (template === 'kontras') {
     page.drawRectangle({ x: edge, y: y - 59, width: contentWidth, height: 67, color: accent })
-    draw(title, edge + 16, y - 28, 32, bold, white)
+    draw(title, edge + 16, y - 28, fit(title, contentWidth - 158, 32, bold), bold, white)
     right(reference, rightEdge - 15, y - 25, 10, mono, white)
     y -= 82
   } else if (template === 'klasik') {
     line(y + 5, accent, edge + 76, rightEdge - 76)
-    centered(company, y - 15, 13, bold, accent)
+    centered(company, y - 15, fit(company, contentWidth - 152, 13, bold), bold, accent)
     centered(title, y - 61, 37, bold)
     centered(reference, y - 85, 10, regular, muted)
     line(y - 99, rule, edge + 76, rightEdge - 76)
     y -= 125
   } else if (template === 'presisi') {
     page.drawRectangle({ x: edge, y: y - 51, width: 4, height: 59, color: accent })
-    draw(title.toUpperCase(), edge + 15, y - 15, 24, bold)
+    draw(title.toUpperCase(), edge + 15, y - 15, fit(title.toUpperCase(), contentWidth - 146, 24, bold), bold)
     right(reference, rightEdge, y - 12, 11, mono, accent)
     line(y - 31, accent, edge + 15)
     y -= 58
@@ -103,11 +113,11 @@ export async function composeEditionFive(doc: Doc, state: State) {
     page.drawRectangle({ x: edge, y: y - 53, width: 170, height: 58, color: wash })
     draw('Nomor dokumen', edge + 11, y - 14, 9, regular, muted)
     draw(reference, edge + 11, y - 34, 12, bold, accent)
-    draw(title, split, y - 27, 29, bold)
+    draw(title, split, y - 27, fit(title, rightEdge - split, 29, bold), bold)
     line(y - 54, accent, split)
     y -= 77
   } else {
-    draw(company, edge, y, 14, bold)
+    draw(company, edge, y, fit(company, contentWidth - 140, 14, bold), bold)
     right(reference, rightEdge, y, 10, mono, muted)
     y -= 35
     draw(title, edge, y, 36, bold)
@@ -172,48 +182,69 @@ export async function composeEditionFive(doc: Doc, state: State) {
     right('Jumlah', columns.quantity, y, 8.5, bold, tableInk)
     right('Harga satuan', columns.price, y, 8.5, bold, tableInk)
     right('Subtotal', columns.subtotal, y, 8.5, bold, tableInk)
-    y -= 26
+    y -= headerDepth
   }
 
   if (hasRows && doc.lines.length) {
-    space(49)
-    tableHead()
-    for (const item of doc.lines) {
-      const descriptionWidth = 273
+    let needsHeader = true
+    for (const [row, item] of doc.lines.entries()) {
+      const quantityWidth = 59
+      const descriptionWidth = columns.quantity - columns.description - quantityWidth - 12
       const description = [
         ...wrapPdfText(item.label, descriptionWidth, bold, 10.5).map(text => ({ text, font: bold, color: ink, size: 10.5 })),
         ...(item.detail ? wrapPdfText(item.detail, descriptionWidth, regular, 9.5).map(text => ({ text, font: regular, color: muted, size: 9.5 })) : []),
       ]
-      const quantities = wrapPdfText(item.qty + ' ' + item.unit, 53, mono, 9)
+      const quantities = wrapPdfText(item.qty + ' ' + item.unit, quantityWidth, mono, 9)
       const count = Math.max(description.length, quantities.length, 1)
       // A short row stays together. A row taller than one page can continue below a new header.
-      const rowHeight = count * 14 + 15
-      if (y - rowHeight < bottom && (rowHeight < height - 2 * edge - 94 || y < bottom + 32)) { newPage(); tableHead() }
+      const rowHeight = count * rowLeading + rowGap
+      const room = y - bottom - (needsHeader ? headerDepth : 0)
+      // Keep rows intact when they fit on a fresh sheet. Split taller rows below a repeated heading.
+      if (room < (rowHeight <= fullTableDepth ? rowHeight : rowLeading * 2)) {
+        newPage()
+        needsHeader = true
+      }
+      if (needsHeader) { tableHead(); needsHeader = false }
       for (let index = 0; index < count; index++) {
-        if (y - 14 < bottom) { newPage(); tableHead() }
+        if (y - rowLeading < bottom) {
+          newPage()
+          tableHead()
+          draw('Lanjutan item ' + (row + 1), columns.description, y, 8, regular, muted)
+          y -= rowLeading
+          for (const name of wrapPdfText(item.label, descriptionWidth, bold, 9)) {
+            draw(name, columns.description, y, 9, bold)
+            y -= rowLeading
+          }
+          y -= 4
+        }
         const entry = description[index]
         if (entry) draw(entry.text, columns.description, y, entry.size, entry.font, entry.color)
         if (quantities[index]) right(quantities[index], columns.quantity, y, 9, mono, muted)
         if (index === 0) {
-          right(rupiah(item.price), columns.price, y, 9.3, regular)
-          right(rupiah(lineTotal(item)), columns.subtotal, y, 9.5, bold)
+          right(rupiah(item.price), columns.price, y, 9.3, regular, ink, columns.price - columns.quantity - 9)
+          right(rupiah(lineTotal(item)), columns.subtotal, y, 9.5, bold, ink, columns.subtotal - columns.price - 9)
         }
-        y -= 14
+        y -= rowLeading
       }
       line(y + 4)
-      y -= 11
+      y -= rowGap
+      if (row === doc.lines.length - 1) y -= 6
     }
   }
 
   const settlement = doc.kind === 'invoice' || doc.kind === 'balance'
-  const amountLabel = settlement ? 'Sisa tagihan' : doc.kind === 'estimate' ? 'Total estimasi' : 'Total diterima'
+  const receipt = doc.kind === 'receipt'
+  const amountLabel = settlement ? 'Sisa tagihan' : doc.kind === 'estimate' ? 'Total estimasi' : receipt ? 'Total diterima' : 'Total dibayar'
   const amount = settlement ? money.remaining : doc.kind === 'receipt' ? money.paid : money.total
-  space(settlement ? 90 : 46)
+  space(settlement ? 90 : receipt ? 72 : 46)
   const amountX = rightEdge - 228
-  if (settlement) {
+  if (settlement || receipt) {
     draw('Nilai transaksi', amountX + 12, y, 9.5, regular, muted); right(rupiah(money.total), rightEdge - 11, y, 10)
-    draw('Sudah diterima', amountX + 12, y - 18, 9.5, regular, muted); right(rupiah(money.paid), rightEdge - 11, y - 18, 10)
-    y -= 47
+    if (settlement) {
+      draw('Sudah diterima', amountX + 12, y - 18, 9.5, regular, muted)
+      right(rupiah(money.paid), rightEdge - 11, y - 18, 10)
+    }
+    y -= settlement ? 47 : 29
   }
   page.drawRectangle({ x: amountX, y: y - 14, width: 228, height: 34, color: template === 'kontras' ? accent : wash })
   draw(amountLabel, amountX + 12, y, 10, bold, template === 'kontras' ? white : accent)

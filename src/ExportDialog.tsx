@@ -20,9 +20,13 @@ export function ExportDialog({ source, onClose }: { source: File; onClose: () =>
   const pdf = useRef<Promise<PDFDocumentLoadingTask> | null>(null)
   const asset = prepared?.format === format && prepared.page === page && prepared.source === source ? prepared : null
 
-  useEffect(() => () => { void pdf.current?.then(task => task.destroy()).catch(() => undefined) }, [])
+  useEffect(() => () => {
+    void pdf.current?.then(task => task.destroy()).catch(() => undefined)
+    pdf.current = null
+  }, [source])
   useEffect(() => {
-    let active = true
+    const controller = new AbortController()
+    const { signal } = controller
     let url = ''
     setPrepared(null)
     setError('')
@@ -30,19 +34,19 @@ export function ExportDialog({ source, onClose }: { source: File; onClose: () =>
       let file = source
       if (format !== 'pdf') {
         const render = await import('./raster-export')
-        if (!active) return
+        if (signal.aborted) return
         pdf.current ??= render.readPdf(source).catch(error => { pdf.current = null; throw error })
         const document = await (await pdf.current).promise.catch(caught => { pdf.current = null; throw caught })
-        if (!active) return
+        if (signal.aborted) return
         setPages(document.numPages)
-        file = await render.exportPage(document, page, format, source.name)
+        file = await render.exportPage(document, page, format, source.name, signal)
       }
-      if (!active) return
+      if (signal.aborted) return
       url = URL.createObjectURL(file)
       setPrepared({ url, file, format, page, source })
     }
-    void prepare().catch(caught => { if (active) setError((caught as Error).message || 'Ekspor belum bisa disiapkan.') })
-    return () => { active = false; if (url) window.setTimeout(() => URL.revokeObjectURL(url), 30_000) }
+    void prepare().catch(() => { if (!signal.aborted) setError('File belum bisa disiapkan.') })
+    return () => { controller.abort(); if (url) window.setTimeout(() => URL.revokeObjectURL(url), 30_000) }
   }, [format, page, source, attempt])
 
   async function share() {
@@ -54,13 +58,16 @@ export function ExportDialog({ source, onClose }: { source: File; onClose: () =>
   return <Dialog title="Ekspor dokumen" onClose={onClose} className="export-dialog">
     <div className="export-choices" role="group" aria-label="Format ekspor">
       {formats.map(({ id, label, description, icon: Icon }) =>
-        <button key={id} type="button" aria-pressed={id === format} onClick={() => { setFormat(id); setPage(1); setError('') }}>
+        <button key={id} type="button" aria-pressed={id === format} onClick={() => { if (id !== format) { setFormat(id); setPage(1); setError('') } }}>
           <Icon size={18} aria-hidden="true" /><strong>{label}</strong><small>{description}</small>
         </button>)}
     </div>
-    {format !== 'pdf' && pages > 1 && <label>Halaman gambar<select value={page} onChange={event => setPage(Number(event.target.value))}>
-      {Array.from({ length: pages }, (_, index) => <option key={index + 1} value={index + 1}>{index + 1} dari {pages}</option>)}
-    </select></label>}
+    <div className="export-scope">
+      {format === 'pdf' ? <span>PDF berisi semua halaman.</span>
+        : pages > 1 ? <label>Halaman gambar<select value={page} onChange={event => { setError(''); setPage(Number(event.target.value)) }}>
+          {Array.from({ length: pages }, (_, index) => <option key={index + 1} value={index + 1}>{index + 1} dari {pages}</option>)}
+        </select></label> : <span>A4 · 1 gambar per halaman</span>}
+    </div>
     <ErrorText error={error} />
     <div className="dialog-actions">
       {asset && navigator.canShare?.({ files: [asset.file] }) && <button className="button secondary" onClick={share}><Share2 size={16} /> Bagikan</button>}

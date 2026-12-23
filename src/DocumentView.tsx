@@ -1,10 +1,10 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useState, type FormEvent } from 'react'
 import { ArrowLeft, Check, Copy, Download, Ellipsis, FilePenLine, FilePlus2, Link2, MessageCircle, Share2, Wallet } from 'lucide-react'
 import { activeInvoice, balances, currentPaid, formatDate, ledgerEntries, normalizedPhone, paperTemplate, paperTitle, paymentMethods, rupiah, today, type Doc, type Method, type State } from './model'
 import { Dialog, ErrorText, KindIcon, Status } from './ui'
 import { templateStyle } from './document-templates'
 import { ExportDialog } from './ExportDialog'
-import { DocumentPaper } from './DocumentPaper'
+import { PrintPreview, usePrintDocument } from './PrintPreview'
 import { nextDocument } from './ledger'
 import { MoneyInput } from './Editor'
 import type { Commit } from './Workspace'
@@ -13,8 +13,7 @@ export function DocumentView({ doc, state, commit, onBack, onDuplicate, onRevise
   doc: Doc; state: State; commit: Commit; onBack: () => void; onDuplicate: () => void; onRevise: () => void
   onCreate: (kind: 'balance' | 'receipt') => void; onInvoice: () => void; open: (doc: Doc) => void; onNotice: (message: string) => void; backLabel: string
 }) {
-  const [file, setFile] = useState<File | null>(null)
-  const [pdfError, setPdfError] = useState('')
+  const { file, error: pdfError, retry } = usePrintDocument(doc, state)
   const [shareDialog, setShareDialog] = useState(false)
   const [options, setOptions] = useState(false)
   const [exporting, setExporting] = useState(false)
@@ -41,15 +40,6 @@ export function DocumentView({ doc, state, commit, onBack, onDuplicate, onRevise
   const balanceDocument = showBalance ? nextDocument(state, doc, 'balance') : undefined
   const receiptDocument = showReceipt ? nextDocument(state, doc, 'receipt') : undefined
   const invoiceDocument = canConvert ? nextDocument(state, doc, 'invoice') : undefined
-
-  useEffect(() => {
-    let active = true
-    setFile(null); setPdfError('')
-    import('./pdf').then(module => module.documentFile(doc, state)).then(result => { if (active) setFile(result) }).catch(() => {
-      if (active) setPdfError('PDF belum dapat dibuat. Muat ulang dokumen untuk mencoba lagi.')
-    })
-    return () => { active = false }
-  }, [doc.id, doc.snapshot]) // Issued PDFs are frozen at publication.
 
   function download() {
     if (!file) return
@@ -89,7 +79,7 @@ export function DocumentView({ doc, state, commit, onBack, onDuplicate, onRevise
         <button className="button primary" onClick={() => setExporting(true)} disabled={!shareReady}><Download size={17} /> Ekspor</button>
       </div>
     </div>
-    <ErrorText error={pdfError} />
+    {pdfError && <div className="print-error"><ErrorText error={pdfError} /><button type="button" className="text-button" onClick={retry}>Coba lagi</button></div>}
     <div className={'detail-grid' + (showLedger ? '' : ' paper-first')}>
       <aside className="detail-aside">
         {showLedger && <section className="detail-section">
@@ -119,7 +109,9 @@ export function DocumentView({ doc, state, commit, onBack, onDuplicate, onRevise
           </button>)}</div>
         </section>}
       </aside>
-      <div className="detail-paper"><div className="preview-label"><span>{template ? templateStyle(template, doc.snapshot?.templateVersion ?? 0).name : doc.snapshot?.templateVersion ? 'Dokumen terbit' : 'Isi dokumen · format lama'}</span><span className="ref">PDF / A4</span></div><DocumentPaper doc={doc} state={state} /></div>
+      <div className="detail-paper"><div className="preview-label"><span>{template ? templateStyle(template, doc.snapshot?.templateVersion ?? 0).name : doc.snapshot?.templateVersion ? 'Dokumen terbit' : 'Isi dokumen · format lama'}</span><span className="ref">A4</span></div>
+        {!pdfError && <PrintPreview doc={doc} state={state} file={file} />}
+      </div>
     </div>
     {options && <Dialog title="Aksi dokumen" onClose={() => setOptions(false)}><div className="choices">
       <button className="choice" onClick={() => { setOptions(false); void share() }} disabled={!file}><Share2 size={18} /> <strong>Bagikan PDF</strong></button>

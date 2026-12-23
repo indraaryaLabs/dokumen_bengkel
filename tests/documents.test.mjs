@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { PDFDocument, StandardFonts } from 'pdf-lib'
+import { decodePDFRawStream, PDFDocument, StandardFonts } from 'pdf-lib'
 import { apply, balances, cleanState, createFrom, defaultProfile, docTotal, newDocument, newLine, paperTemplate, statusFor, today } from '../src/model.ts'
 import { currentTemplateVersion, documentTemplates, printEditions, templateChoices } from '../src/document-templates.ts'
 import { BUSINESS_NAME } from '../src/branding.ts'
@@ -145,7 +145,18 @@ test('item dengan spesifikasi panjang dapat berlanjut ke halaman berikutnya', as
   draft.lines[0].detail = 'Ukur poros.\n'.repeat(59) + 'Periksa hasil akhir.'
   const issued = issue(initial, draft)
   const pdf = await PDFDocument.load(await (await documentFile(issued.docs[0], issued)).arrayBuffer())
-  assert.ok(pdf.getPageCount() > 1)
+  const [first, continuation] = pdf.getPages()
+  assert.ok(continuation)
+  function printed(page, word) {
+    const contents = page.node.Contents()
+    const stream = pdf.context.lookup(contents.get(0))
+    const text = Buffer.from(decodePDFRawStream(stream).decode()).toString('ascii')
+    return text.includes(Buffer.from(word).toString('hex').toUpperCase())
+  }
+  assert.equal(printed(first, 'Lanjutan item 1'), false)
+  assert.equal(printed(continuation, 'Lanjutan item 1'), true)
+  assert.equal(printed(continuation, 'Uraian pekerjaan atau barang'), true)
+  assert.equal(printed(continuation, 'Bubut badan kopling'), true)
 })
 
 test('PDF A4 mempertahankan ukuran dan item panjang melintasi beberapa halaman', async () => {

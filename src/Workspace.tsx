@@ -46,6 +46,11 @@ export function Workspace({ state, commit, theme, onTheme, onLock, onLogout, ref
   const detail = screen.type === 'detail' ? state.docs.find(doc => doc.id === screen.id) : null
 
   useEffect(() => {
+    const restoration = history.scrollRestoration
+    history.scrollRestoration = 'manual'
+    return () => { history.scrollRestoration = restoration }
+  }, [])
+  useEffect(() => {
     const change = async () => {
       const navigation = ++navEpoch.current
       const next = route(state)
@@ -56,12 +61,10 @@ export function Workspace({ state, commit, theme, onTheme, onLock, onLogout, ref
           return
         }
       }
-      if (navigation === navEpoch.current) changeView(() => {
-        setScreen(next)
-        if (next.type === 'list' || next.type === 'payments') {
-          window.scrollTo({ top: scrollPositions.current[next.type], behavior: 'instant' })
-        }
-      })
+      if (navigation !== navEpoch.current) return
+      changeView(() => setScreen(next))
+      const top = next.type === 'list' || next.type === 'payments' ? scrollPositions.current[next.type] : 0
+      window.scrollTo({ top, behavior: 'instant' })
     }
     window.addEventListener('hashchange', change)
     return () => window.removeEventListener('hashchange', change)
@@ -84,9 +87,9 @@ export function Workspace({ state, commit, theme, onTheme, onLock, onLogout, ref
         else history.pushState({ workspaceBack: screen.type === 'list' || screen.type === 'payments' ? screen.type : null }, '', url)
       }
       setScreen(next)
-      const top = next.type === 'list' || next.type === 'payments' ? scrollPositions.current[next.type] : 0
-      window.scrollTo({ top, behavior: 'instant' })
     })
+    const top = next.type === 'list' || next.type === 'payments' ? scrollPositions.current[next.type] : 0
+    window.scrollTo({ top, behavior: 'instant' })
   }
   async function section(type: Section) {
     try { if (screen.type === 'editor') await exitEditor.current?.() }
