@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowLeft, ChevronDown, CircleCheck, Ellipsis, Eye, Plus, Trash2 } from 'lucide-react'
-import { balances, documentKinds, lineTotal, MAX_MONEY, newLine, paymentMethods, rupiah, units, type Customer, type Doc, type Line, type Method, type State } from './model'
+import { ArrowLeft, ArrowRight, ChevronDown, CircleCheck, Ellipsis, Eye, PencilLine, Plus, Trash2 } from 'lucide-react'
+import { balances, documentKinds, lineTotal, MAX_MONEY, newLine, paperTitle, paymentMethods, rupiah, units, type Customer, type Doc, type Line, type Method, type State } from './model'
+import { BUSINESS_NAME } from './branding'
 import { Dialog, ErrorText } from './ui'
 import { DocumentPaper } from './DocumentPaper'
 import type { Commit } from './Workspace'
 import { changeView } from './motion'
 
 export function MoneyInput({ value, onChange, label }: { value: number; onChange: (value: number) => void; label: string }) {
-  return <label>{label}<span className="amount-field"><span>Rp</span><input inputMode="numeric" placeholder="0" value={value ? new Intl.NumberFormat('id-ID').format(value) : ''} onChange={event => {
+  return <label><span>{label}</span><span className="amount-field"><span>Rp</span><input inputMode="numeric" placeholder="0" value={value ? new Intl.NumberFormat('id-ID').format(value) : ''} onChange={event => {
     const next = Number(event.target.value.replace(/\D/g, ''))
     if (next <= MAX_MONEY) onChange(next)
   }} /></span></label>
@@ -19,14 +20,15 @@ export function Editor({ initial, state, customers, savedLines, commit, onBack, 
   registerExit: (save: (() => Promise<Doc>) | null) => void; backLabel: string
 }) {
   const [doc, setDoc] = useState(initial)
-  const [mobilePreview, setMobilePreview] = useState(false)
+  const [preview, setPreview] = useState(false)
   const [notice, setNotice] = useState(initial.version ? 'Draf tersimpan' : '')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const [confirm, setConfirm] = useState(false)
   const [discard, setDiscard] = useState(false)
   const [draftMenu, setDraftMenu] = useState(false)
   const [picking, setPicking] = useState<'customer' | 'item' | null>(null)
+  const form = useRef<HTMLFormElement>(null)
+  const focusLine = useRef('')
   const current = useRef(initial)
   const version = useRef(initial.version)
   const changed = useRef(0)
@@ -48,6 +50,32 @@ export function Editor({ initial, state, customers, savedLines, commit, onBack, 
       window.removeEventListener('beforeunload', preventLoss)
     }
   }, [registerExit])
+
+  useEffect(() => {
+    if (!focusLine.current || preview) return
+    document.getElementById('item-' + focusLine.current)?.focus()
+    focusLine.current = ''
+  }, [doc.lines, preview])
+
+  function showPreview(next: boolean) {
+    if (next !== preview) changeView(() => setPreview(next), '.editor-grid')
+  }
+
+  function submit() {
+    if (busy || !form.current) return
+    if (!form.current.checkValidity()) {
+      setPreview(false)
+      requestAnimationFrame(() => form.current?.reportValidity())
+      return
+    }
+    void issue()
+  }
+
+  function addLine() {
+    const line = newLine()
+    focusLine.current = line.id
+    write({ lines: [...current.current.lines, line] })
+  }
 
   function write(patch: Partial<Doc>) {
     const value = { ...current.current, ...patch }
@@ -101,7 +129,8 @@ export function Editor({ initial, state, customers, savedLines, commit, onBack, 
       onIssued(issued)
     } catch (caught) {
       setError((caught as Error).message)
-      setConfirm(false)
+      setPreview(false)
+      requestAnimationFrame(() => document.getElementById('editor-error')?.focus())
     } finally { setBusy(false) }
   }
   async function removeDraft() {
@@ -125,22 +154,28 @@ export function Editor({ initial, state, customers, savedLines, commit, onBack, 
   const amounts = balances(doc, state)
   const source = state.docs.find(item => item.id === doc.source)
   const isSettlement = doc.kind === 'balance' || doc.kind === 'receipt'
-  const header = doc.quote && doc.kind === 'estimate' ? 'Penawaran Harga' : documentKinds[doc.kind].label
+  const header = paperTitle(doc)
   const knownInvoices = state.docs.filter(item => item.kind === 'invoice' && item.issuedAt && !item.supersededBy)
+
   return <main className="content editor-page">
-    <div className="editor-heading">
-      <button className="back" onClick={leave}><ArrowLeft size={17} /> {backLabel}</button>
-      <div className="editor-caption">
-        <div><p className="context-label">{doc.revises ? 'Revisi' : 'Penyusunan dokumen'}</p><h1>{header}</h1></div>
-        <div className="editor-status"><span className="muted saved-note" role="status">{notice === 'Draf tersimpan' && <CircleCheck size={16} />}{notice || 'Draf baru'}</span><button type="button" className="icon-btn outline" aria-label="Opsi draf" onClick={() => setDraftMenu(true)}><Ellipsis size={19} /></button></div>
+    <header className="editor-heading">
+      <div className="editor-topline">
+        <button className="back" onClick={leave}><ArrowLeft size={17} /> {backLabel}</button>
+        <div className="editor-status"><span className="muted saved-note" role="status">{notice === 'Draf tersimpan' && <CircleCheck size={16} />}{notice || 'Draf baru'}</span><button type="button" className="icon-btn" aria-label="Opsi draf" onClick={() => setDraftMenu(true)}><Ellipsis size={20} /></button></div>
       </div>
-      <div className="editor-switch" aria-label="Mode editor">
-        <button type="button" aria-pressed={!mobilePreview} onClick={() => { if (mobilePreview) changeView(() => setMobilePreview(false), '.editor-grid') }}>Isi dokumen</button>
-        <button type="button" aria-pressed={mobilePreview} onClick={() => { if (!mobilePreview) changeView(() => setMobilePreview(true), '.editor-grid') }}><Eye size={16} /> Pratinjau</button>
+      <div className="editor-switch" role="group" aria-label="Mode editor">
+        <button type="button" aria-pressed={!preview} onClick={() => showPreview(false)}><PencilLine size={15} /> Edit dokumen</button>
+        <button type="button" aria-pressed={preview} onClick={() => showPreview(true)}><Eye size={16} /> Pratinjau PDF</button>
       </div>
-    </div>
-    <div className={'editor-grid ' + (mobilePreview ? 'preview-active' : '')}>
-      <form className="editor-form" onSubmit={event => { event.preventDefault(); setError(''); setConfirm(true) }}>
+    </header>
+    <div className="editor-grid">
+      <form className="editor-form" id="document-editor" ref={form} hidden={preview} noValidate
+        onKeyDown={event => { if (event.key === 'Enter' && event.target instanceof HTMLInputElement && !event.nativeEvent.isComposing) event.preventDefault() }}
+        onSubmit={event => { event.preventDefault(); submit() }}>
+        <div className="editor-document-title">
+          <div><span className="editor-issuer">{BUSINESS_NAME}</span><h1>{header}</h1></div>
+          <span className="editor-draft">{doc.revises ? 'Revisi' : 'Draf'}</span>
+        </div>
         {isSettlement && !doc.revises && <section className="form-section">
           <h2>Referensi transaksi</h2>
           <label>Invoice sumber<select value={doc.source} onChange={event => {
@@ -154,60 +189,72 @@ export function Editor({ initial, state, customers, savedLines, commit, onBack, 
             {doc.kind === 'receipt' && <label>Metode pembayaran<select value={doc.method} onChange={event => write({ method: event.target.value as Method })}>{paymentMethods.map(method => <option key={method}>{method}</option>)}</select></label>}
           </div>}
         </section>}
-        <section className="form-section">
-          <div className="section-heading"><h2>Pekerjaan &amp; pelanggan</h2>{customers.length > 0 && <button type="button" className="text-button" onClick={() => setPicking('customer')}>Pilih pelanggan</button>}</div>
-          <div className="field-grid">
-            <label className="full">Judul pekerjaan<input required maxLength={200} value={doc.title} onChange={event => write({ title: event.target.value })} placeholder="Contoh: Fabrikasi kopling mesin bor" /></label>
-            <label>Nama pelanggan<input required maxLength={150} value={doc.customer.name} onChange={event => customerField('name', event.target.value)} /></label>
-            <label>Nomor WhatsApp<input type="tel" inputMode="tel" maxLength={35} value={doc.customer.phone} onChange={event => customerField('phone', event.target.value)} placeholder="+62" /></label>
+        <section className="form-section invoice-identity" aria-label="Pelanggan dan tanggal">
+          <div className="editor-recipient">
+            <div className="section-heading"><h2>Pelanggan</h2>{customers.length > 0 && <button type="button" className="text-button" onClick={() => setPicking('customer')}>Pilih pelanggan</button>}</div>
+            <label className="recipient-name"><span className="sr-only">Nama pelanggan</span><input required maxLength={150} value={doc.customer.name} onChange={event => customerField('name', event.target.value)} placeholder="Nama pelanggan atau perusahaan" /></label>
+            <details className="expander" open={initial.customer.phone || initial.customer.address ? true : undefined}>
+              <summary>Kontak &amp; alamat<ChevronDown size={16} /></summary>
+              <div className="editor-optional-fields">
+                <label>Nomor WhatsApp<input type="tel" inputMode="tel" maxLength={35} value={doc.customer.phone} onChange={event => customerField('phone', event.target.value)} placeholder="+62" /></label>
+                <label>Alamat pelanggan<textarea value={doc.customer.address} maxLength={400} rows={2} onChange={event => customerField('address', event.target.value)} /></label>
+              </div>
+            </details>
+          </div>
+          <div className="editor-date-fields">
             <label>Tanggal dokumen<input type="date" required value={doc.date} onChange={event => write({ date: event.target.value })} /></label>
             {(doc.kind === 'estimate' || doc.kind === 'invoice' || doc.kind === 'balance') &&
               <label>{doc.kind === 'estimate' ? 'Berlaku sampai' : 'Jatuh tempo'}<input type="date" min={doc.date} value={doc.due} onChange={event => write({ due: event.target.value })} /></label>}
             {doc.kind === 'note' && <label>Metode pembayaran<select value={doc.method} onChange={event => write({ method: event.target.value as Method })}>{paymentMethods.map(method => <option key={method}>{method}</option>)}</select></label>}
           </div>
-          <details className="expander"><summary>Detail tambahan<ChevronDown size={17} /></summary><div className="field-grid">
-            <label className="full">Alamat pelanggan<textarea value={doc.customer.address} maxLength={400} rows={2} onChange={event => customerField('address', event.target.value)} /></label>
-            {doc.kind === 'estimate' && <><label>Estimasi pengerjaan<input placeholder="Contoh: 7 hari kerja" value={doc.lead} maxLength={120} onChange={event => write({ lead: event.target.value })} /></label>
-              <label className="checkbox"><input type="checkbox" checked={doc.quote} onChange={event => write({ quote: event.target.checked })} /> Gunakan judul Penawaran Harga</label></>}
-          </div></details>
+        </section>
+        <section className="form-section editor-subject">
+          <label>Judul pekerjaan<input required maxLength={200} value={doc.title} onChange={event => write({ title: event.target.value })} placeholder="Contoh: Bubut poros pompa air" /></label>
         </section>
         {!isSettlement && <section className="form-section items-panel">
-          <div className="section-heading"><h2>Item &amp; harga</h2>{savedLines.length > 0 && <button type="button" className="text-button" onClick={() => setPicking('item')}>Pilih item lama</button>}</div>
-          <div className="line-list">{doc.lines.map((line, index) => <fieldset className="line-editor" key={line.id} aria-label={'Item ' + (index + 1)}>
-            <div className="line-fields">
-              <label className="line-name">Jasa atau barang<input required placeholder="Bubut poros penggerak" maxLength={200} value={line.label} onChange={event => patchLine(line.id, { label: event.target.value })} /></label>
-              <div className="line-grid">
-              <label>Jumlah<input required inputMode="decimal" aria-label={'Jumlah item ' + (index + 1)} pattern="[0-9]{1,6}([.,][0-9]{1,3})?" maxLength={10} value={line.qty} onChange={event => patchLine(line.id, { qty: event.target.value.replace(/[^0-9.,]/g, '') })} /></label>
-              <label>Satuan<select aria-label={'Satuan item ' + (index + 1)} value={line.unit} onChange={event => patchLine(line.id, { unit: event.target.value })}>{units.map(unit => <option key={unit}>{unit}</option>)}</select></label>
-                <MoneyInput label="Harga satuan" value={line.price} onChange={value => patchLine(line.id, { price: value })} />
-              </div>
-            </div>
-            <details className="expander item-detail"><summary>Spesifikasi teknis<ChevronDown size={15} /></summary><label><span className="sr-only">Spesifikasi teknis</span><textarea maxLength={800} rows={2} placeholder="Material, dimensi, finishing, atau nomor gambar" value={line.detail} onChange={event => patchLine(line.id, { detail: event.target.value })} /></label></details>
-            <div className="line-bottom"><strong>{rupiah(lineTotal(line))}</strong><button type="button" className="icon-btn" aria-label={'Hapus item ' + (index + 1)} disabled={doc.lines.length <= 1} onClick={() => write({ lines: doc.lines.filter(item => item.id !== line.id) })}><Trash2 size={16} /></button></div>
-          </fieldset>)}</div>
-          <button type="button" className="button secondary small add-line" disabled={doc.lines.length >= 100} onClick={() => write({ lines: [...doc.lines, newLine()] })}><Plus size={18} /> Tambah item</button>
+          <div className="section-heading"><h2>Item &amp; jasa</h2>{savedLines.length > 0 && <button type="button" className="text-button" disabled={doc.lines.length >= 100} onClick={() => setPicking('item')}>Pilih item lama</button>}</div>
+          <div className="editor-item-list">
+            <div className="editor-table-head" aria-hidden="true"><span>Uraian</span><span>Jumlah</span><span>Satuan</span><span>Harga satuan</span><span>Subtotal</span><span /></div>
+            {doc.lines.map((line, index) => <fieldset className="editor-line" key={line.id} aria-label={'Item ' + (index + 1)}>
+              <label className="editor-line-name"><span>Jasa atau barang</span><input id={'item-' + line.id} required placeholder="Nama item" maxLength={200} value={line.label} onChange={event => patchLine(line.id, { label: event.target.value })} /></label>
+              <label className="editor-line-qty"><span>Jumlah</span><input required inputMode="decimal" aria-label={'Jumlah item ' + (index + 1)} pattern="[0-9]{1,6}([.,][0-9]{1,3})?" maxLength={10} value={line.qty} onChange={event => patchLine(line.id, { qty: event.target.value.replace(/[^0-9.,]/g, '') })} /></label>
+              <label className="editor-line-unit"><span>Satuan</span><select aria-label={'Satuan item ' + (index + 1)} value={line.unit} onChange={event => patchLine(line.id, { unit: event.target.value })}>{!units.includes(line.unit) && <option>{line.unit}</option>}{units.map(unit => <option key={unit}>{unit}</option>)}</select></label>
+              <div className="editor-line-price"><MoneyInput label="Harga satuan" value={line.price} onChange={value => patchLine(line.id, { price: value })} /></div>
+              <output className="editor-line-total" aria-label={'Subtotal item ' + (index + 1)}>{rupiah(lineTotal(line))}</output>
+              <button type="button" className="icon-btn editor-line-delete" aria-label={'Hapus item ' + (index + 1)} disabled={doc.lines.length <= 1} onClick={() => write({ lines: doc.lines.filter(item => item.id !== line.id) })}><Trash2 size={16} /></button>
+              <details className="expander editor-line-detail" open={initial.lines.some(item => item.id === line.id && item.detail) || undefined}><summary>Spesifikasi teknis<ChevronDown size={15} /></summary><label><span className="sr-only">Spesifikasi teknis</span><textarea maxLength={800} rows={2} placeholder="Material, dimensi, finishing, atau nomor gambar" value={line.detail} onChange={event => patchLine(line.id, { detail: event.target.value })} /></label></details>
+            </fieldset>)}
+          </div>
+          <button type="button" className="text-button editor-add" disabled={doc.lines.length >= 100} onClick={addLine}><Plus size={18} /> Tambah item</button>
         </section>}
-        <section className="form-section"><label>Catatan untuk pelanggan<textarea rows={2} placeholder="Contoh: Pengerjaan dimulai setelah DP diterima." maxLength={1200} value={doc.description} onChange={event => write({ description: event.target.value })} /></label></section>
-        <ErrorText error={error} />
-        {error.includes('perangkat lain') && <button type="button" className="button secondary small" onClick={onReload}>Muat ulang draf</button>}
-        <div className="editor-actions">
-          <span className="editor-total"><small>{doc.kind === 'balance' ? 'Sisa tagihan' : 'Total'}</small><strong>{rupiah(doc.kind === 'balance' ? amounts.remaining : amounts.total)}</strong></span>
-          <button className="button primary" disabled={busy}>Terbitkan <ChevronDown size={15} className="forward"/></button>
-        </div>
+        <section className="form-section editor-notes">
+          <details className="expander" open={Boolean(initial.description || initial.lead || initial.quote) || undefined}>
+            <summary>{doc.kind === 'estimate' ? 'Catatan & estimasi pengerjaan' : 'Catatan untuk pelanggan'}<ChevronDown size={17} /></summary>
+            <div className="editor-optional-fields">
+              <label>Catatan untuk pelanggan<textarea rows={2} placeholder="Contoh: Pengerjaan dimulai setelah DP diterima." maxLength={1200} value={doc.description} onChange={event => write({ description: event.target.value })} /></label>
+              {doc.kind === 'estimate' && <><label>Estimasi pengerjaan<input placeholder="Contoh: 7 hari kerja" value={doc.lead} maxLength={120} onChange={event => write({ lead: event.target.value })} /></label>
+                <label className="checkbox"><input type="checkbox" checked={doc.quote} onChange={event => write({ quote: event.target.checked })} /> Gunakan judul Penawaran Harga</label></>}
+            </div>
+          </details>
+        </section>
       </form>
-      <aside className="preview-column" aria-label="Pratinjau dokumen">
+      {preview && <section className="editor-preview" aria-label="Pratinjau PDF">
         <div className="preview-label"><span>Pratinjau dokumen</span><span className="ref">A4</span></div>
         <DocumentPaper doc={doc} state={state} />
-      </aside>
+      </section>}
     </div>
+    {error && <div id="editor-error" className="editor-error" tabIndex={-1}>
+      <ErrorText error={error} />
+      {error.includes('perangkat lain') && <button type="button" className="button secondary small" onClick={onReload}>Muat ulang draf</button>}
+    </div>}
+    <div className="editor-actions"><div className="editor-actions-inner">
+      <span className="editor-total"><small>{doc.kind === 'balance' ? 'Sisa tagihan' : doc.kind === 'receipt' || doc.kind === 'note' ? 'Total dibayar' : 'Total dokumen'}</small><strong>{rupiah(doc.kind === 'balance' ? amounts.remaining : amounts.total)}</strong></span>
+      <button className="button primary" form="document-editor" type="submit" disabled={busy}>{busy ? 'Menerbitkan…' : 'Terbitkan PDF'}<ArrowRight size={16} /></button>
+    </div></div>
     {draftMenu && <Dialog title="Opsi draf" onClose={() => setDraftMenu(false)}><div className="choices">
       <button className="choice" onClick={() => { setDraftMenu(false); void persist().catch(() => undefined) }}>Simpan draf</button>
       <button className="choice" onClick={() => { setDraftMenu(false); setDiscard(true) }}>Buang draf</button>
     </div></Dialog>}
-    {confirm && <Dialog title={'Terbitkan ' + documentKinds[doc.kind].short.toLowerCase() + '?'} onClose={() => setConfirm(false)} dismissible={!busy}>
-      <p className="muted">Periksa penerima dan nominal sebelum menerbitkan PDF.</p>
-      <div className="dialog-actions"><button className="button secondary" disabled={busy} onClick={() => setConfirm(false)}>Periksa lagi</button><button className="button primary" disabled={busy} onClick={issue}>{busy ? 'Menerbitkan…' : 'Terbitkan dokumen'}</button></div>
-    </Dialog>}
     {discard && <Dialog title="Buang draf?" onClose={() => setDiscard(false)} dismissible={!busy}>
       <p className="muted">Draf ini akan dihapus dari arsip Anda.</p><div className="dialog-actions"><button className="button secondary" disabled={busy} onClick={() => setDiscard(false)}>Batal</button><button className="button danger" disabled={busy} onClick={removeDraft}>Buang draf</button></div>
     </Dialog>}

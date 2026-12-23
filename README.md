@@ -37,3 +37,5 @@ Preview lokal menggunakan SQLite dalam memori dengan identitas pengujian. Setiap
 `npm run build` menghasilkan frontend di `build-client/`. Konfigurasi Vercel terdapat di `vercel.json`. Backend Cloudflare memakai hasil `npm run build:worker` dan migrasi SQL sesuai urutan.
 
 Pada deployment privat, gateway Vercel meneruskan permintaan ke backend yang sama setelah identitas pemilik diverifikasi. Kode penukaran sesi hanya bisa dipakai sekali, dan akses data tetap membutuhkan PIN. Konfigurasikan `BENGKEL_SITE_ORIGIN`, `BENGKEL_SITE_SERVICE_TOKEN`, `BENGKEL_BRIDGE_SECRET`, dan `BENGKEL_BRIDGE_ORIGINS` melalui environment hosting. Backend memerlukan `BENGKEL_BRIDGE_SECRET` dan daftar origin yang sama. Gunakan alamat HTTPS yang persis, dipisahkan koma. Konfigurasi akun dan database tersimpan di layanan hosting.
+
+Deployment Preview dengan Vercel Authentication dapat menjalankan mode uji nonkomersial di domain `vercel.app`. Build ini memerlukan `VERCEL_ENV=preview` dari Vercel. Mode uji menyimpan data contoh di IndexedDB pada browser pengguna. Workspace privat menjalankan akses akun, PIN, dan API seperti biasa.

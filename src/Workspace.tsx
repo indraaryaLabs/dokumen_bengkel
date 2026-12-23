@@ -24,8 +24,8 @@ function route(state: State): Screen {
   return { type: 'list' }
 }
 
-export function Workspace({ state, commit, theme, onTheme, onLock, onLogout, refresh }: {
-  state: State; commit: Commit; theme: Theme; onTheme: (theme: Theme) => void; onLock: () => Promise<void>; onLogout: () => Promise<void>; refresh: () => Promise<void>
+export function Workspace({ state, commit, theme, onTheme, onLock, onLogout, refresh, demo = false }: {
+  state: State; commit: Commit; theme: Theme; onTheme: (theme: Theme) => void; onLock: () => Promise<void>; onLogout: () => Promise<void>; refresh: () => Promise<void>; demo?: boolean
 }) {
   const [screen, setScreen] = useState<Screen>(() => route(state))
   const [chooser, setChooser] = useState(false)
@@ -225,12 +225,12 @@ export function Workspace({ state, commit, theme, onTheme, onLock, onLogout, ref
     {chooser && <DocChooser onClose={() => setChooser(false)} onChoose={newDraft} />}
     {accessMenu === 'menu' && <Dialog title="Akun dan sesi" onClose={() => setAccessMenu(null)}>
       <div className="choices">
-        <button className="choice" onClick={() => setAccessMenu('lock')}><LockKeyhole size={18} /><span><strong>Kunci ruang kerja</strong><small>Buka lagi dengan PIN.</small></span></button>
+        {!demo && <button className="choice" onClick={() => setAccessMenu('lock')}><LockKeyhole size={18} /><span><strong>Kunci ruang kerja</strong><small>Buka lagi dengan PIN.</small></span></button>}
         <button className="choice" onClick={() => setAccessMenu('logout')}><LogOut size={18} /><span><strong>Keluar</strong><small>Akhiri sesi di perangkat ini.</small></span></button>
       </div>
     </Dialog>}
     {(accessMenu === 'lock' || accessMenu === 'logout') && <Dialog title={accessMenu === 'lock' ? 'Kunci ruang kerja?' : `Keluar dari ${BUSINESS_NAME}?`} onClose={() => setAccessMenu(null)} dismissible={!sessionBusy}>
-      <p className="muted">{accessMenu === 'lock' ? 'Buka kembali ruang kerja ini dengan PIN Anda.' : 'Masuk kembali dengan akun pemilik dan PIN untuk membuka dokumen.'}</p><ErrorText error={lockError} />
+      <p className="muted">{accessMenu === 'lock' ? 'Buka kembali ruang kerja ini dengan PIN Anda.' : demo ? 'Ruang uji dapat dibuka kembali dari browser ini.' : 'Masuk kembali dengan akun pemilik dan PIN untuk membuka dokumen.'}</p><ErrorText error={lockError} />
       <div className="dialog-actions"><button className="button secondary" disabled={sessionBusy} onClick={() => setAccessMenu(null)}>Batal</button><button className="button primary" disabled={sessionBusy} onClick={() => void sessionAction(accessMenu)}>{sessionBusy ? 'Memproses…' : accessMenu === 'lock' ? 'Kunci' : 'Keluar'}</button></div>
     </Dialog>}
     {toast && <div className="toast" role="status">{toast}</div>}
