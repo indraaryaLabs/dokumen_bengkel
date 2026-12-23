@@ -258,7 +258,7 @@ export function apply(state: State, action: Action, operation: string, stamp = n
         next.entries.push({ id: operation, ledger: doc.ledger, amount: docTotal(doc), date: doc.date,
           method: doc.method, note: 'Pembayaran nota', reverses: '' })
       }
-      doc.snapshot = { ...balances(doc, next), templateVersion: 3, template: doc.template }
+      doc.snapshot = { ...balances(doc, next), templateVersion: 4, template: doc.template }
       if (doc.revises) next.docs = next.docs.map(item => item.id === doc.revises ? { ...item, supersededBy: doc.id } : item)
     }
     next.docs = [doc, ...next.docs.filter(item => item.id !== doc.id)]

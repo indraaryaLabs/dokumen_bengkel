@@ -1,7 +1,15 @@
 import { Check } from 'lucide-react'
-import { paperColors } from './DocumentPaper'
+import { DocumentPaper } from './DocumentPaper'
+import { cleanState, newDocument } from './model'
 import { documentTemplates, templateChoices, type DocumentTemplate } from './document-templates'
 import { Dialog } from './ui'
+
+const sample = newDocument('invoice')
+sample.title = 'Fabrikasi dudukan pompa'
+sample.customer.name = 'PT Contoh Teknik'
+sample.lines[0] = { ...sample.lines[0], label: 'Dudukan baja', qty: '2', price: 425_000 }
+sample.date = '2026-12-23'
+const sampleState = cleanState()
 
 export function TemplatePicker({ current, apply, close }: {
   current: DocumentTemplate; apply: (id: DocumentTemplate) => void; close: () => void
@@ -11,12 +19,9 @@ export function TemplatePicker({ current, apply, close }: {
       {templateChoices.map(id => {
         const option = documentTemplates[id]
         return <button type="button" key={id} className="template-option" aria-pressed={id === current} onClick={() => apply(id)}>
-          <span className="template-mini" data-mini={id} style={paperColors(id)} aria-hidden="true">
-            <span className="template-mini-head"><b>ILHAM</b><strong>Invoice</strong></span>
-            <span className="template-mini-details"><i /><i /></span>
-            <span className="template-mini-table"><i /><i /><i /></span>
-            <span className="template-mini-total" />
-          </span>
+          <div className="template-mini" aria-hidden="true"><div className="template-sample">
+            <DocumentPaper doc={{ ...sample, template: id }} state={sampleState} />
+          </div></div>
           <span className="template-option-label"><strong>{option.name}</strong>{id === current && <Check size={16} aria-hidden="true" />}</span>
           <small>{option.description}</small>
         </button>

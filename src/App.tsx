@@ -40,11 +40,12 @@ export function App() {
       setSession(next)
       setLoginUrl('')
       setState(records)
+      return records
     } catch (caught) {
       if (revision !== loadEpoch.current) return
       if (caught instanceof RequestError && ['LOCKED', 'SIGN_IN'].includes(caught.code ?? '')) {
         setState(null)
-        setSession(caught.code === 'LOCKED' ? { unlocked: false, setup: false, email: '' } : null)
+        setSession(previous => caught.code === 'LOCKED' ? { ...previous, unlocked: false, setup: false, email: '' } : null)
         setLoginUrl(caught.code === 'SIGN_IN' ? caught.loginUrl ?? nativeSignIn : '')
       } else {
         setError((caught as Error).message)
@@ -110,7 +111,7 @@ export function App() {
   }
 
   if (session?.unlocked && state) {
-    return <><Workspace state={state} commit={commit} theme={theme} onTheme={setTheme} onLock={lock} onLogout={logout} refresh={load} />
+    return <><Workspace state={state} commit={commit} theme={theme} onTheme={setTheme} portfolio={session.portfolio} onLock={lock} onLogout={logout} refresh={load} />
       {recoveryCode && <Dialog title="Simpan kode pemulihan" dismissible={false} onClose={() => undefined}>
         <p className="muted">Kode ini membantu Anda membuat PIN baru jika lupa. Simpan di tempat aman. Kode hanya muncul di layar ini.</p>
         <label>Kode pemulihan<input readOnly value={recoveryCode} onFocus={event => event.target.select()} /></label>
@@ -122,12 +123,12 @@ export function App() {
       </Dialog>}
     </>
   }
-  return <LockScreen starting={starting} setup={session?.setup ?? false} loginUrl={loginUrl} startError={error} unlock={unlock} reload={load} />
+  return <LockScreen starting={starting} setup={session?.setup ?? false} portfolio={session?.portfolio ?? false} loginUrl={loginUrl} startError={error} unlock={unlock} reload={load} />
 }
 
-function LockScreen({ starting, setup, loginUrl, startError, unlock, reload }: {
-  starting: boolean; setup: boolean; loginUrl: string; startError: string
-  unlock: (pin: string, confirm: string, recovery?: string) => Promise<void>; reload: () => Promise<void>
+function LockScreen({ starting, setup, portfolio, loginUrl, startError, unlock, reload }: {
+  starting: boolean; setup: boolean; portfolio: boolean; loginUrl: string; startError: string
+  unlock: (pin: string, confirm: string, recovery?: string) => Promise<void>; reload: () => Promise<State | null | void>
 }) {
   const [pin, setPin] = useState('')
   const [confirm, setConfirm] = useState('')
@@ -135,8 +136,12 @@ function LockScreen({ starting, setup, loginUrl, startError, unlock, reload }: {
   const [recovery, setRecovery] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const confirmField = useRef<HTMLInputElement>(null)
+  const pinType = typeof CSS !== 'undefined' && CSS.supports('-webkit-text-security', 'disc') ? 'text' : 'password'
+  const needsConfirmation = setup || recovering
   async function submit(event: FormEvent) {
     event.preventDefault()
+    if (busy) return
     setError('')
     setBusy(true)
     try { await unlock(pin, confirm, recovering ? recovery : undefined); setPin(''); setConfirm('') }
@@ -152,16 +157,21 @@ function LockScreen({ starting, setup, loginUrl, startError, unlock, reload }: {
     <div className="lock-content">
       <div className="lock-mobile-brand"><Brand /></div>
       <div className="lock-card">
-        <div className="lock-context"><LockKeyhole size={15} strokeWidth={1.7} /> Akses pemilik</div>
+        <div className="lock-context"><LockKeyhole size={15} strokeWidth={1.7} /> {portfolio ? 'Ruang portofolio' : 'Akses pemilik'}</div>
         <h1>{starting ? 'Membuka ruang kerja' : recovering ? 'Pulihkan PIN' : setup ? 'Buat PIN Anda' : 'Masuk dengan PIN'}</h1>
         {starting ? <p className="muted">Memeriksa akses…</p> : loginUrl ?
           <><p className="muted">{location.search.includes('login=expired') ? 'Sesi login telah kedaluwarsa. Coba masuk kembali.' : 'Gunakan akun ChatGPT pemilik ruang kerja ini.'}</p><a className="button primary" href={loginUrl === '/api/auth-start' ? loginUrl : nativeSignIn} target="_top">Masuk dengan ChatGPT <ArrowRight size={16} /></a></> :
           startError ? <><ErrorText error={startError} /><button className="button primary" onClick={reload}>Coba lagi</button></> :
           <form className="lock-form" onSubmit={submit}>
-            <p className="muted">{recovering ? 'Masukkan kode pemulihan untuk membuat PIN baru.' : setup ? 'Pilih 6–10 digit untuk mengunci ruang kerja ini.' : 'Masukkan PIN ruang kerja Anda.'}</p>
+            <p className="muted">{recovering ? 'Masukkan kode pemulihan untuk membuat PIN baru.' : setup ? portfolio ? 'Buat PIN 6–10 digit untuk ruang contoh di browser ini.' : 'Pilih 6–10 digit untuk mengunci ruang kerja ini.' : 'Masukkan PIN ruang kerja Anda.'}</p>
             {recovering && <label>Kode pemulihan<input value={recovery} required maxLength={38} autoComplete="off" spellCheck={false} onChange={event => setRecovery(event.target.value)} /></label>}
-            <label>{recovering ? 'PIN baru' : 'PIN akses'}<input aria-label={recovering ? 'PIN baru' : 'PIN akses'} type="password" inputMode="numeric" autoComplete="off" pattern="[0-9]{6,10}" placeholder="••••••" required maxLength={10} value={pin} onChange={event => setPin(event.target.value.replace(/\D/g, ''))} /></label>
-            {(setup || recovering) && <label>Ulangi PIN<input type="password" inputMode="numeric" autoComplete="off" pattern="[0-9]{6,10}" required maxLength={10} value={confirm} onChange={event => setConfirm(event.target.value.replace(/\D/g, ''))} /></label>}
+            <label>{recovering ? 'PIN baru' : 'PIN akses'}<input className="pin-entry" type={pinType} inputMode="numeric" enterKeyHint={needsConfirmation ? 'next' : 'go'}
+              autoComplete="off" pattern="[0-9]*" minLength={6} maxLength={10} placeholder="••••••" required value={pin}
+              onChange={event => setPin(event.target.value.replace(/[^0-9]/g, '').slice(0, 10))}
+              onKeyDown={event => { if (needsConfirmation && event.key === 'Enter') { event.preventDefault(); confirmField.current?.focus() } }} /></label>
+            {needsConfirmation && <label>Ulangi PIN<input className="pin-entry" ref={confirmField} type={pinType} inputMode="numeric" enterKeyHint="done"
+              autoComplete="off" pattern="[0-9]*" minLength={6} maxLength={10} required value={confirm}
+              onChange={event => setConfirm(event.target.value.replace(/[^0-9]/g, '').slice(0, 10))} /></label>}
             <ErrorText error={error} />
             <button className="button primary lock-submit" disabled={busy}>{busy ? 'Memeriksa…' : setup || recovering ? 'Simpan PIN' : 'Buka ruang kerja'}<ArrowRight size={17} aria-hidden="true" /></button>
             {!setup && <button type="button" className="text-button PIN-reset" onClick={() => { setRecovering(value => !value); setPin(''); setConfirm(''); setRecovery(''); setError('') }}>{recovering ? 'Kembali ke PIN' : 'Lupa PIN?'}</button>}

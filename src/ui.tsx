@@ -20,6 +20,7 @@ export function Dialog({ title, children, onClose, className = '', dismissible =
 }) {
   const node = useRef<HTMLDialogElement | null>(null)
   const timer = useRef<number | undefined>(undefined)
+  const dragStart = useRef<number | null>(null)
   const [leaving, setLeaving] = useState(false)
   useEffect(() => {
     const dialog = node.current
@@ -38,6 +39,13 @@ export function Dialog({ title, children, onClose, className = '', dismissible =
   return <dialog ref={node} aria-label={title} className={'dialog ' + className} data-leaving={leaving || undefined}
     onCancel={event => { event.preventDefault(); dismiss() }}
     onClick={event => { if (event.target === event.currentTarget) dismiss() }}>
+    {dismissible && <button type="button" className="sheet-grip" aria-label="Tutup panel" tabIndex={-1}
+      onClick={dismiss}
+      onPointerDown={event => { dragStart.current = event.clientY; event.currentTarget.setPointerCapture(event.pointerId) }}
+      onPointerUp={event => {
+        if (dragStart.current !== null && event.clientY - dragStart.current > 45) dismiss()
+        dragStart.current = null
+      }} onPointerCancel={() => { dragStart.current = null }}><span /></button>}
     <div className="dialog-inner">
       <div className="dialog-head"><h2>{title}</h2>{dismissible && <button aria-label="Tutup" className="icon-btn" onClick={dismiss}><X size={20} /></button>}</div>
       {children}

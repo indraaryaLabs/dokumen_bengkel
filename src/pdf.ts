@@ -59,6 +59,7 @@ export async function documentFile(doc: Doc, state: State) {
   const pdf = await PDFDocument.create()
   const template = paperTemplate(doc)
   const theme = template ? documentTemplates[template] : null
+  const currentEdition = !doc.snapshot || (doc.snapshot.templateVersion ?? 0) >= 4
   const { ink, muted, pale, rule, accent } = theme ? {
     ink: pdfColor(theme.ink), muted: pdfColor(theme.muted), pale: pdfColor(theme.fill),
     rule: pdfColor(theme.rule), accent: pdfColor(theme.accent),
@@ -133,9 +134,9 @@ export async function documentFile(doc: Doc, state: State) {
     center(doc.number || 'DRAF', 10, regular, muted)
     y -= 5
   } else if (template === 'kontras') {
-    page.drawRectangle({ x: edge, y: y - 55, width: contentWidth, height: 67, color: accent })
+    page.drawRectangle({ x: edge, y: y - 55, width: currentEdition ? 332 : contentWidth, height: 67, color: accent })
     draw(title, edge + 16, y - 18, 30, display, white)
-    right(doc.number || 'DRAF', width - edge - 17, y - 36, 10, regular, white)
+    right(doc.number || 'DRAF', width - edge - 17, y - 36, 10, regular, currentEdition ? accent : white)
     y -= 78
     const companyX = logo ? edge + 64 : edge
     if (logo) {
@@ -181,6 +182,7 @@ export async function documentFile(doc: Doc, state: State) {
     const datesDepth = wrap(meta, rightWidth, regular, 9).length * 13
     const depth = Math.max(customerDepth + contactDepth, datesDepth) + 37
     page.drawRectangle({ x: edge, y: y + 12 - depth, width: contentWidth, height: depth, color: pale, borderColor: rule, borderWidth: .7 })
+    if (currentEdition) page.drawRectangle({ x: edge, y: y + 12 - depth, width: 3, height: depth, color: accent })
   }
   draw('PELANGGAN', left, y, 8, bold, muted)
   draw('TANGGAL DOKUMEN', 335, y, 8, bold, muted)
@@ -195,7 +197,7 @@ export async function documentFile(doc: Doc, state: State) {
   function tableHead() {
     const inverse = template === 'kontras'
     const color = inverse ? white : ink
-    if (template === 'klasik') {
+    if (template === 'klasik' || (currentEdition && template === 'standar')) {
       line(y + 11)
       line(y - 10)
     } else {
@@ -251,7 +253,9 @@ export async function documentFile(doc: Doc, state: State) {
   y -= 8
   const totalRow = (label: string, value: number, active = false) => {
     const inverse = active && template === 'kontras'
-    if (active) page.drawRectangle({ x: 297, y: y - 7, width: width - edge - 297, height: 24, color: inverse ? accent : pale })
+    if (active && currentEdition && template === 'standar') {
+      page.drawLine({ start: { x: 297, y: y + 13 }, end: { x: width - edge, y: y + 13 }, color: accent, thickness: .85 })
+    } else if (active) page.drawRectangle({ x: 297, y: y - 7, width: width - edge - 297, height: 24, color: inverse ? accent : pale })
     draw(label, 306, y, 10, active ? bold : regular, inverse ? white : ink)
     right(rupiah(value), width - edge - 8, y, 11, bold, inverse ? white : active ? accent : ink)
     y -= 25

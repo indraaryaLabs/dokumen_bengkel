@@ -16,7 +16,7 @@ export function DocumentPaper({ doc, state }: { doc: Doc; state: State }) {
   const isSettlement = doc.kind === 'balance' || doc.kind === 'receipt'
   const showBalance = doc.kind === 'invoice' || isSettlement
   const showBank = (doc.kind === 'invoice' || doc.kind === 'balance') && money.remaining > 0 && p.account
-  return <article className="document-paper" aria-label={paperTitle(doc)} data-paper={template ?? undefined} style={template ? paperColors(template) : undefined}>
+  return <article className="document-paper" aria-label={paperTitle(doc)} data-paper={template ?? undefined} data-edition={doc.snapshot?.templateVersion ?? (doc.issuedAt ? undefined : 4)} style={template ? paperColors(template) : undefined}>
     <header className="paper-head">
       <div className="paper-brand">{p.logo && <img src={p.logo} alt="" />}<div><strong>{p.name || BUSINESS_NAME}</strong>{(p.address || p.phone) && <small>{[p.address, p.phone].filter(Boolean).join('\n')}</small>}</div></div>
       <div className="paper-type"><h2>{paperTitle(doc)}</h2><span className="ref">{doc.number || 'Draf'}</span></div>

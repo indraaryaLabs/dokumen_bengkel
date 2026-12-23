@@ -1,0 +1,71 @@
+import { useEffect, useRef, useState } from 'react'
+import { Download, FileText, Image, Share2 } from 'lucide-react'
+import type { PDFDocumentLoadingTask } from 'pdfjs-dist/legacy/build/pdf.mjs'
+import { Dialog, ErrorText } from './ui'
+
+type Format = 'pdf' | 'png' | 'jpg'
+const formats = [
+  { id: 'pdf', label: 'PDF', description: 'Seluruh halaman A4', icon: FileText },
+  { id: 'png', label: 'PNG', description: 'Gambar tanpa kompresi lossy', icon: Image },
+  { id: 'jpg', label: 'JPG', description: 'File ringan untuk chat', icon: Image },
+] as const
+
+export function ExportDialog({ source, onClose }: { source: File; onClose: () => void }) {
+  const [format, setFormat] = useState<Format>('pdf')
+  const [page, setPage] = useState(1)
+  const [pages, setPages] = useState(0)
+  const [asset, setAsset] = useState<{ url: string; file: File } | null>(null)
+  const [error, setError] = useState('')
+  const [attempt, setAttempt] = useState(0)
+  const pdf = useRef<Promise<PDFDocumentLoadingTask> | null>(null)
+
+  useEffect(() => () => { void pdf.current?.then(task => task.destroy()).catch(() => undefined) }, [])
+  useEffect(() => {
+    let active = true
+    let url = ''
+    setAsset(null)
+    setError('')
+    async function prepare() {
+      let file = source
+      if (format !== 'pdf') {
+        const render = await import('./raster-export')
+        if (!active) return
+        pdf.current ??= render.readPdf(source).catch(error => { pdf.current = null; throw error })
+        const document = await (await pdf.current).promise.catch(caught => { pdf.current = null; throw caught })
+        if (!active) return
+        setPages(document.numPages)
+        file = await render.exportPage(document, page, format, source.name)
+      }
+      if (!active) return
+      url = URL.createObjectURL(file)
+      setAsset({ url, file })
+    }
+    void prepare().catch(caught => { if (active) setError((caught as Error).message || 'Ekspor belum bisa disiapkan.') })
+    return () => { active = false; if (url) URL.revokeObjectURL(url) }
+  }, [format, page, source, attempt])
+
+  async function share() {
+    if (!asset) return
+    try { await navigator.share({ files: [asset.file], title: asset.file.name }) }
+    catch (caught) { if ((caught as Error).name !== 'AbortError') setError('File dapat disimpan lewat tombol Unduh.') }
+  }
+
+  return <Dialog title="Ekspor dokumen" onClose={onClose} className="export-dialog">
+    <div className="export-choices" role="group" aria-label="Format ekspor">
+      {formats.map(({ id, label, description, icon: Icon }) =>
+        <button key={id} type="button" aria-pressed={id === format} onClick={() => { setFormat(id); setPage(1) }}>
+          <Icon size={18} aria-hidden="true" /><strong>{label}</strong><small>{description}</small>
+        </button>)}
+    </div>
+    {format !== 'pdf' && pages > 1 && <label>Halaman gambar<select value={page} onChange={event => setPage(Number(event.target.value))}>
+      {Array.from({ length: pages }, (_, index) => <option key={index + 1} value={index + 1}>{index + 1} dari {pages}</option>)}
+    </select></label>}
+    <ErrorText error={error} />
+    <div className="dialog-actions">
+      {asset && navigator.canShare?.({ files: [asset.file] }) && <button className="button secondary" onClick={share}><Share2 size={16} /> Bagikan</button>}
+      {asset ? <a className="button primary" href={asset.url} download={asset.file.name}><Download size={16} /> Unduh {format.toUpperCase()}</a>
+        : error ? <button className="button primary" onClick={() => setAttempt(value => value + 1)}>Coba lagi</button>
+          : <span className="export-preparing" role="status">Menyiapkan {format.toUpperCase()}…</span>}
+    </div>
+  </Dialog>
+}

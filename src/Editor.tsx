@@ -19,7 +19,7 @@ export function MoneyInput({ value, onChange, label }: { value: number; onChange
 
 export function Editor({ initial, state, customers, savedLines, commit, onBack, onIssued, onReload, registerExit, backLabel }: {
   initial: Doc; state: State; customers: Customer[]; savedLines: Line[]; commit: Commit; onBack: () => void
-  onIssued: (doc: Doc) => void; onReload: () => Promise<void>
+  onIssued: (doc: Doc) => void; onReload: () => Promise<State | null | void>
   registerExit: (save: (() => Promise<Doc>) | null) => void; backLabel: string
 }) {
   const [doc, setDoc] = useState(initial)
@@ -114,8 +114,6 @@ export function Editor({ initial, state, customers, savedLines, commit, onBack, 
       version.current = stored.version
       if (mounted.current) {
         setNotice(mark === changed.current ? 'Draf tersimpan' : 'Perubahan belum disimpan')
-        const url = '#dokumen/' + stored.id
-        if (location.hash !== url) history.replaceState(null, '', location.pathname + location.search + url)
       }
       return stored
     }).catch(caught => {
@@ -125,6 +123,20 @@ export function Editor({ initial, state, customers, savedLines, commit, onBack, 
     pipeline.current = job
     await job
     return { ...current.current, version: version.current }
+  }
+
+  async function reloadDraft() {
+    window.clearTimeout(autosave.current)
+    setBusy(true)
+    try {
+      const next = (await onReload())?.docs.find(item => item.id === current.current.id)
+      if (!next || next.issuedAt) throw new Error('Draf ini sudah berubah. Kembali ke arsip untuk membuka versi terbaru.')
+      current.current = next
+      version.current = next.version
+      saved.current = changed.current
+      setDoc(next); setError(''); setNotice('Draf dimuat ulang')
+    } catch (caught) { setError((caught as Error).message) }
+    finally { setBusy(false) }
   }
 
   async function leave() {
@@ -190,7 +202,7 @@ export function Editor({ initial, state, customers, savedLines, commit, onBack, 
         onSubmit={event => { event.preventDefault(); submit() }}>
         <div className="editor-document-title">
           <div><span className="editor-issuer">{BUSINESS_NAME}</span><h1>{header}</h1></div>
-          <span className="editor-draft">{doc.revises ? 'Revisi' : 'Draf'}</span>
+          {doc.revises && <span className="editor-draft">Revisi</span>}
         </div>
         {isSettlement && !doc.revises && <section className="form-section">
           <h2>Referensi transaksi</h2>
@@ -205,6 +217,9 @@ export function Editor({ initial, state, customers, savedLines, commit, onBack, 
             {doc.kind === 'receipt' && <label>Metode pembayaran<select value={doc.method} onChange={event => write({ method: event.target.value as Method })}>{paymentMethods.map(method => <option key={method}>{method}</option>)}</select></label>}
           </div>}
         </section>}
+        <div className="editor-subject"><label><span className="sr-only">Judul pekerjaan</span>
+          <input required maxLength={200} value={doc.title} onChange={event => write({ title: event.target.value })} placeholder="Tulis judul pekerjaan" />
+        </label></div>
         <section className="form-section invoice-identity" aria-label="Pelanggan dan tanggal">
           <div className="editor-recipient">
             <div className="section-heading"><h2>Pelanggan</h2>{customers.length > 0 && <button type="button" className="text-button" onClick={() => setPicking('customer')}>Pilih pelanggan</button>}</div>
@@ -224,15 +239,12 @@ export function Editor({ initial, state, customers, savedLines, commit, onBack, 
             {doc.kind === 'note' && <label>Metode pembayaran<select value={doc.method} onChange={event => write({ method: event.target.value as Method })}>{paymentMethods.map(method => <option key={method}>{method}</option>)}</select></label>}
           </div>
         </section>
-        <section className="form-section editor-subject">
-          <label>Judul pekerjaan<input required maxLength={200} value={doc.title} onChange={event => write({ title: event.target.value })} placeholder="Contoh: Bubut poros pompa air" /></label>
-        </section>
         {!isSettlement && <section className="form-section items-panel">
-          <div className="section-heading"><h2>Item &amp; jasa</h2>{savedLines.length > 0 && <button type="button" className="text-button" disabled={doc.lines.length >= 100} onClick={() => setPicking('item')}>Pilih item lama</button>}</div>
+          <div className="section-heading"><h2>Rincian pekerjaan</h2>{savedLines.length > 0 && <button type="button" className="text-button" disabled={doc.lines.length >= 100} onClick={() => setPicking('item')}>Pilih item lama</button>}</div>
           <div className="editor-item-list">
             <div className="editor-table-head" aria-hidden="true"><span>Uraian</span><span>Jumlah</span><span>Satuan</span><span>Harga satuan</span><span>Subtotal</span><span /></div>
             {doc.lines.map((line, index) => <fieldset className="editor-line" key={line.id} aria-label={'Item ' + (index + 1)}>
-              <label className="editor-line-name"><span>Jasa atau barang</span><input id={'item-' + line.id} required placeholder="Nama item" maxLength={200} value={line.label} onChange={event => patchLine(line.id, { label: event.target.value })} /></label>
+              <label className="editor-line-name"><span>Jasa atau barang</span><input id={'item-' + line.id} required placeholder="Nama pekerjaan atau barang" maxLength={200} value={line.label} onChange={event => patchLine(line.id, { label: event.target.value })} /></label>
               <label className="editor-line-qty"><span>Jumlah</span><input required inputMode="decimal" aria-label={'Jumlah item ' + (index + 1)} pattern="[0-9]{1,6}([.,][0-9]{1,3})?" maxLength={10} value={line.qty} onChange={event => patchLine(line.id, { qty: event.target.value.replace(/[^0-9.,]/g, '') })} /></label>
               <label className="editor-line-unit"><span>Satuan</span><select aria-label={'Satuan item ' + (index + 1)} value={line.unit} onChange={event => patchLine(line.id, { unit: event.target.value })}>{!units.includes(line.unit) && <option>{line.unit}</option>}{units.map(unit => <option key={unit}>{unit}</option>)}</select></label>
               <div className="editor-line-price"><MoneyInput label="Harga satuan" value={line.price} onChange={value => patchLine(line.id, { price: value })} /></div>
@@ -261,7 +273,7 @@ export function Editor({ initial, state, customers, savedLines, commit, onBack, 
     </div>
     {error && <div id="editor-error" className="editor-error" tabIndex={-1}>
       <ErrorText error={error} />
-      {error.includes('perangkat lain') && <button type="button" className="button secondary small" onClick={onReload}>Muat ulang draf</button>}
+      {error.includes('perangkat lain') && <button type="button" className="button secondary small" onClick={reloadDraft} disabled={busy}>Muat ulang draf</button>}
     </div>}
     <div className="editor-actions"><div className="editor-actions-inner">
       <span className="editor-total"><small>{doc.kind === 'balance' ? 'Sisa tagihan' : doc.kind === 'receipt' || doc.kind === 'note' ? 'Total dibayar' : 'Total dokumen'}</small><strong>{rupiah(doc.kind === 'balance' ? amounts.remaining : amounts.total)}</strong></span>

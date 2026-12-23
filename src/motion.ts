@@ -16,9 +16,11 @@ export function changeView(update: () => void, selector = '.workspace', duration
   const surface = document.querySelector(selector)
   if (!surface || typeof surface.animate !== 'function') return
   animations.get(surface)?.cancel()
-  const animation = surface.animate([{ opacity: .42 }, { opacity: .96, offset: .58 }, { opacity: 1 }], {
-    duration,
-    easing: 'cubic-bezier(.2,.68,.22,1)',
+  const animation = surface.animate([{ opacity: .62 }, { opacity: 1 }], { duration, easing: 'cubic-bezier(.2,.72,.22,1)' })
+  const paper = surface.matches('.editor-grid') ? surface.querySelector('.editor-preview, .editor-form:not([hidden])')
+    : surface.querySelector('.page-heading, .editor-topline, .detail-identity')
+  paper?.animate([{ transform: 'translate3d(0, 8px, 0)' }, { transform: 'translate3d(0, 0, 0)' }], {
+    duration: Math.min(duration, 760), easing: 'cubic-bezier(.16,1,.3,1)',
   })
   animations.set(surface, animation)
   animation.onfinish = () => { if (animations.get(surface) === animation) animations.delete(surface) }

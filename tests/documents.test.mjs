@@ -46,7 +46,7 @@ test('DP dari estimasi dibawa ke satu invoice dan dokumen sisa dibekukan saat di
   const receipt = state.docs[0]
   assert.equal(receipt.snapshot.paid, 12_500_000)
   assert.equal(receipt.snapshot.history.length, 2)
-  assert.equal(receipt.snapshot.templateVersion, 3)
+  assert.equal(receipt.snapshot.templateVersion, 4)
   assert.equal(invoiceQueue(state).length, 0)
   assert.equal(nextDocument(state, invoice, 'receipt')?.id, receipt.id)
   assert.throws(() => issue(state, createFrom(invoice, 'receipt')), /sudah terbit/)

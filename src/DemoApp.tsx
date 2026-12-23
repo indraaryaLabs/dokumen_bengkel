@@ -44,7 +44,7 @@ export function DemoApp() {
     return <>
       <div className="demo-notice">Mode uji · Gunakan data contoh. Perubahan tersimpan di browser ini.</div>
       <Workspace state={state} commit={commit} theme={theme} onTheme={setTheme} onLock={close} onLogout={close}
-        refresh={async () => setState(await demoState())} demo />
+        refresh={async () => { const next = await demoState(); setState(next); return next }} demo />
     </>
   }
 

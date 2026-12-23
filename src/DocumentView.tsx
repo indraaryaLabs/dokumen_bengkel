@@ -3,6 +3,7 @@ import { ArrowLeft, Check, Copy, Download, Ellipsis, FilePenLine, FilePlus2, Lin
 import { activeInvoice, balances, currentPaid, formatDate, ledgerEntries, normalizedPhone, paperTemplate, paperTitle, paymentMethods, rupiah, today, type Doc, type Method, type State } from './model'
 import { Dialog, ErrorText, KindIcon, Status } from './ui'
 import { documentTemplates } from './document-templates'
+import { ExportDialog } from './ExportDialog'
 import { DocumentPaper } from './DocumentPaper'
 import { nextDocument } from './ledger'
 import { MoneyInput } from './Editor'
@@ -16,6 +17,7 @@ export function DocumentView({ doc, state, commit, onBack, onDuplicate, onRevise
   const [pdfError, setPdfError] = useState('')
   const [shareDialog, setShareDialog] = useState(false)
   const [options, setOptions] = useState(false)
+  const [exporting, setExporting] = useState(false)
   const [payment, setPayment] = useState(false)
   const [reverse, setReverse] = useState('')
   const [reason, setReason] = useState('')
@@ -122,10 +124,11 @@ export function DocumentView({ doc, state, commit, onBack, onDuplicate, onRevise
       <div className="detail-paper"><div className="preview-label"><span>{template ? documentTemplates[template].name : doc.snapshot?.templateVersion ? 'Dokumen terbit' : 'Isi dokumen · format lama'}</span><span className="ref">PDF / A4</span></div><DocumentPaper doc={doc} state={state} /></div>
     </div>
     {options && <Dialog title="Aksi dokumen" onClose={() => setOptions(false)}><div className="choices">
-      <button className="choice" onClick={() => { download(); setOptions(false) }} disabled={!file}><Download size={18} /> <strong>Unduh PDF</strong></button>
+      <button className="choice" onClick={() => { setOptions(false); setExporting(true) }} disabled={!file}><Download size={18} /> <span><strong>Ekspor dokumen</strong><small>PDF, PNG, atau JPG</small></span></button>
       <button className="choice" onClick={() => { setOptions(false); onDuplicate() }}><Copy size={18} /> <strong>Duplikasi sebagai draf</strong></button>
       {!doc.supersededBy && doc.kind !== 'note' && <button className="choice" onClick={() => { setOptions(false); onRevise() }}><FilePenLine size={18} /> <strong>Buat revisi</strong></button>}
     </div></Dialog>}
+    {exporting && file && <ExportDialog source={file} onClose={() => setExporting(false)} />}
     {shareDialog && <Dialog title="Bagikan dokumen" onClose={() => setShareDialog(false)}>
       <p className="muted">Unduh PDF, lalu lampirkan file ke chat WhatsApp.</p>
       <textarea readOnly rows={3} aria-label="Pesan WhatsApp" value={message} />

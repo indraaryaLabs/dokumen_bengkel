@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronDown, ChevronRight, Download, FileText, LockKeyhole, LogOut, Plus, Search, X } from 'lucide-react'
+import { ChevronDown, ChevronRight, Download, FileText, LockKeyhole, LogOut, Plus, Search, Settings2, Wallet, X } from 'lucide-react'
 import { documentKinds, balances, createFrom, duplicate, formatDate, newDocument, normalizedPhone, paperTitle, rupiah, statusFor, type Action, type Doc, type Kind, type State } from './model'
 import { archivedValue, filterArchive, filters, invoiceQueue, isOverdue, nextDocument, paymentDocument, type Filter } from './ledger'
 import { BUSINESS_NAME } from './branding'
@@ -12,6 +12,8 @@ import { changeView } from './motion'
 
 export type Commit = (action: Action) => Promise<State>
 type Section = 'list' | 'payments' | 'settings'
+const sections = [{ type: 'list', title: 'Dokumen', Icon: FileText }, { type: 'payments', title: 'Pembayaran', Icon: Wallet }, { type: 'settings', title: 'Pengaturan', Icon: Settings2 }] as const
+
 type Screen = { type: 'list' } | { type: 'payments' } | { type: 'settings' } | { type: 'editor'; doc: Doc } | { type: 'detail'; id: string }
 
 function route(state: State): Screen {
@@ -24,8 +26,8 @@ function route(state: State): Screen {
   return { type: 'list' }
 }
 
-export function Workspace({ state, commit, theme, onTheme, onLock, onLogout, refresh, demo = false }: {
-  state: State; commit: Commit; theme: Theme; onTheme: (theme: Theme) => void; onLock: () => Promise<void>; onLogout: () => Promise<void>; refresh: () => Promise<void>; demo?: boolean
+export function Workspace({ state, commit, theme, onTheme, onLock, onLogout, refresh, demo = false, portfolio = false }: {
+  state: State; commit: Commit; theme: Theme; onTheme: (theme: Theme) => void; onLock: () => Promise<void>; onLogout: () => Promise<void>; refresh: () => Promise<State | null | void>; demo?: boolean; portfolio?: boolean
 }) {
   const [screen, setScreen] = useState<Screen>(() => route(state))
   const [chooser, setChooser] = useState(false)
@@ -36,16 +38,28 @@ export function Workspace({ state, commit, theme, onTheme, onLock, onLogout, ref
   const [filter, setFilter] = useState<Filter>('Semua')
   const [kindFilter, setKindFilter] = useState<Kind | ''>('')
   const [toast, setToast] = useState('')
+  const navEpoch = useRef(0)
   const [returnSection, setReturnSection] = useState<'list' | 'payments'>('list')
   const exitEditor = useRef<(() => Promise<Doc>) | null>(null)
   const registerExit = useCallback((save: (() => Promise<Doc>) | null) => { exitEditor.current = save }, [])
   const detail = screen.type === 'detail' ? state.docs.find(doc => doc.id === screen.id) : null
 
   useEffect(() => {
-    const change = () => changeView(() => setScreen(route(state)))
+    const change = async () => {
+      const navigation = ++navEpoch.current
+      const next = route(state)
+      if (screen.type === 'editor') {
+        try { await exitEditor.current?.() }
+        catch {
+          if (navigation === navEpoch.current) history.replaceState(null, '', '#dokumen/' + screen.doc.id)
+          return
+        }
+      }
+      if (navigation === navEpoch.current) changeView(() => setScreen(next))
+    }
     window.addEventListener('hashchange', change)
     return () => window.removeEventListener('hashchange', change)
-  }, [state])
+  }, [screen, state])
   useEffect(() => {
     if (!toast) return
     const timer = window.setTimeout(() => setToast(''), 3200)
@@ -53,8 +67,9 @@ export function Workspace({ state, commit, theme, onTheme, onLock, onLogout, ref
   }, [toast])
 
   function navigate(next: Screen) {
+    navEpoch.current += 1
     const hash = next.type === 'settings' ? '#pengaturan' : next.type === 'payments' ? '#pembayaran' :
-      next.type === 'detail' ? '#dokumen/' + next.id : next.type === 'editor' && next.doc.version ? '#dokumen/' + next.doc.id : ''
+      next.type === 'detail' ? '#dokumen/' + next.id : next.type === 'editor' ? '#dokumen/' + next.doc.id : ''
     changeView(() => {
       if (location.hash !== hash) history.pushState(null, '', location.pathname + location.search + hash)
       setScreen(next)
@@ -112,6 +127,7 @@ export function Workspace({ state, commit, theme, onTheme, onLock, onLogout, ref
   const shown = useMemo(() => filterArchive(state, search, filter, kindFilter), [state, search, filter, kindFilter])
   const outstanding = queue.reduce((sum, invoice) => sum + invoice.remaining, 0)
   const overdue = queue.filter(invoice => isOverdue(invoice.doc))
+  const showMobileNav = screen.type === 'list' || screen.type === 'payments' || screen.type === 'settings'
   const active = screen.type === 'payments' || screen.type === 'detail' && returnSection === 'payments' ? 'payments' :
     screen.type === 'settings' ? 'settings' : 'list'
 
@@ -143,7 +159,7 @@ export function Workspace({ state, commit, theme, onTheme, onLock, onLogout, ref
       <div className="masthead-inner">
         <button className="brand-link" onClick={() => void section('list')}><Brand /></button>
         <nav aria-label="Ruang kerja" className="main-nav">
-          {([{ type: 'list', title: 'Dokumen' }, { type: 'payments', title: 'Pembayaran' }, { type: 'settings', title: 'Pengaturan' }] as const).map(item =>
+          {sections.map(item =>
             <button key={item.type} aria-current={active === item.type ? 'page' : undefined} onClick={() => void section(item.type)}>{item.title}</button>)}
         </nav>
         <div className="header-actions">
@@ -152,10 +168,11 @@ export function Workspace({ state, commit, theme, onTheme, onLock, onLogout, ref
         </div>
       </div>
     </header>
+    {portfolio && <div className="portfolio-strip">Portofolio <span aria-hidden="true">/</span> Data contoh</div>}
     <div className="workspace" data-screen={screen.type}>
       {screen.type === 'list' && <main className="content list-page">
         <div className="page-heading archive-heading">
-          <div><h1>Dokumen</h1><p className="muted">{state.docs.length ? state.docs.length + ' dokumen dalam arsip' : 'Estimasi, invoice, dan nota bengkel.'}</p></div>
+          <div><h1>Dokumen</h1><p className="muted">{state.docs.length ? state.docs.length + ' dokumen' : 'Arsip pekerjaan bengkel'}</p></div>
           {!!queue.length && <button className="archive-total" onClick={() => void section('payments')}><span><small>Sisa invoice</small><strong className="num">{rupiah(outstanding)}</strong></span><ChevronRight size={18} /></button>}
         </div>
         <section className="listing" aria-label="Arsip dokumen">
@@ -186,7 +203,6 @@ export function Workspace({ state, commit, theme, onTheme, onLock, onLogout, ref
             {state.docs.length > 0 && <button className="button secondary small" onClick={reset}>Reset filter</button>}
           </div>}
         </section>
-        <div className="mobile-action"><button className="button primary" onClick={() => setChooser(true)}><Plus size={20} /> Dokumen baru</button></div>
       </main>}
       {screen.type === 'payments' && <main className="content payments-page">
         <div className="page-heading"><div><h1>Pembayaran</h1><p className="muted">Saldo invoice dan penerimaan bengkel.</p></div></div>
@@ -222,6 +238,14 @@ export function Workspace({ state, commit, theme, onTheme, onLock, onLogout, ref
         onDuplicate={() => edit(duplicate(detail))} onRevise={() => edit(createFrom(detail, detail.kind, true))}
         onCreate={kind => createRelated(detail, kind)} onInvoice={() => createRelated(detail, 'invoice')} onNotice={setToast} />}
     </div>
+    {showMobileNav && <nav className="mobile-dock" aria-label="Navigasi bawah">
+      <div className="dock-sections" data-active={active}>
+        {sections.map(({ type, title, Icon }) => <button type="button" key={type} onClick={() => void section(type)} aria-current={active === type ? 'page' : undefined}>
+          <span><Icon size={20} strokeWidth={1.75} aria-hidden="true" /></span>{title}
+        </button>)}
+      </div>
+      <button type="button" className="dock-create" onClick={() => setChooser(true)} aria-label="Dokumen baru"><Plus size={23} strokeWidth={1.8} aria-hidden="true" /><span>Buat</span></button>
+    </nav>}
     {chooser && <DocChooser onClose={() => setChooser(false)} onChoose={newDraft} />}
     {accessMenu === 'menu' && <Dialog title="Akun dan sesi" onClose={() => setAccessMenu(null)}>
       <div className="choices">
@@ -230,7 +254,7 @@ export function Workspace({ state, commit, theme, onTheme, onLock, onLogout, ref
       </div>
     </Dialog>}
     {(accessMenu === 'lock' || accessMenu === 'logout') && <Dialog title={accessMenu === 'lock' ? 'Kunci ruang kerja?' : `Keluar dari ${BUSINESS_NAME}?`} onClose={() => setAccessMenu(null)} dismissible={!sessionBusy}>
-      <p className="muted">{accessMenu === 'lock' ? 'Buka kembali ruang kerja ini dengan PIN Anda.' : demo ? 'Ruang uji dapat dibuka kembali dari browser ini.' : 'Masuk kembali dengan akun pemilik dan PIN untuk membuka dokumen.'}</p><ErrorText error={lockError} />
+      <p className="muted">{accessMenu === 'lock' ? 'Buka kembali ruang kerja ini dengan PIN Anda.' : demo ? 'Ruang uji dapat dibuka kembali dari browser ini.' : portfolio ? 'Masukkan PIN untuk kembali ke arsip portofolio.' : 'Masuk kembali dengan akun pemilik dan PIN untuk membuka dokumen.'}</p><ErrorText error={lockError} />
       <div className="dialog-actions"><button className="button secondary" disabled={sessionBusy} onClick={() => setAccessMenu(null)}>Batal</button><button className="button primary" disabled={sessionBusy} onClick={() => void sessionAction(accessMenu)}>{sessionBusy ? 'Memproses…' : accessMenu === 'lock' ? 'Kunci' : 'Keluar'}</button></div>
     </Dialog>}
     {toast && <div className="toast" role="status">{toast}</div>}
