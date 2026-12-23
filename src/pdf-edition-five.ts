@@ -20,7 +20,10 @@ export async function composeEditionFive(doc: Doc, state: State, edition = 5) {
   const pdf = await PDFDocument.create()
   const template = normalizeTemplate(doc.snapshot?.template ?? doc.template)
   const modern = edition >= 6
+  const refined = edition >= 7
+  const formal = refined && template === 'formal'
   const technical = modern && template === 'presisi'
+  const numbered = technical || formal
   const register = modern && template === 'bingkai'
   const statement = modern && template === 'kontras'
   const design = templateStyle(template, edition)
@@ -29,8 +32,8 @@ export async function composeEditionFive(doc: Doc, state: State, edition = 5) {
   const accent = colorFromHex(design.accent)
   const rule = colorFromHex(design.rule)
   const wash = colorFromHex(design.fill)
-  const regular = await pdf.embedFont(template === 'klasik' ? StandardFonts.TimesRoman : StandardFonts.Helvetica)
-  const bold = await pdf.embedFont(template === 'klasik' ? StandardFonts.TimesRomanBold : StandardFonts.HelveticaBold)
+  const regular = await pdf.embedFont(template === 'klasik' || formal ? StandardFonts.TimesRoman : StandardFonts.Helvetica)
+  const bold = await pdf.embedFont(template === 'klasik' || formal ? StandardFonts.TimesRomanBold : StandardFonts.HelveticaBold)
   const mono = template === 'presisi' ? await pdf.embedFont(StandardFonts.Courier) : regular
   const title = paperTitle(doc)
   const reference = doc.number || 'DRAF'
@@ -38,7 +41,7 @@ export async function composeEditionFive(doc: Doc, state: State, edition = 5) {
   const issuer = money.profile
   const company = issuer.name || BUSINESS_NAME
   const hasRows = doc.kind === 'estimate' || doc.kind === 'invoice' || doc.kind === 'note'
-  const columns = { description: edge + (technical ? 32 : 9), quantity: edge + 328, price: edge + 420, subtotal: rightEdge - 9 }
+  const columns = { description: edge + (numbered ? 32 : 9), quantity: edge + 328, price: edge + 420, subtotal: rightEdge - 9 }
   const rowLeading = register ? 13 : modern ? 15 : 14
   const rowGap = register ? 8 : 11
   const headerDepth = 26
@@ -79,8 +82,9 @@ export async function composeEditionFive(doc: Doc, state: State, edition = 5) {
 
   const settlement = doc.kind === 'invoice' || doc.kind === 'balance'
   const receipt = doc.kind === 'receipt'
-  const amountLabel = settlement ? 'Sisa tagihan' : doc.kind === 'estimate' ? 'Total estimasi' : receipt ? 'Total diterima' : 'Total dibayar'
-  const amount = settlement ? money.remaining : receipt ? money.paid : money.total
+  const settled = refined && settlement && money.total > 0 && money.remaining === 0
+  const amountLabel = settled ? 'Total dibayar' : settlement ? 'Sisa tagihan' : doc.kind === 'estimate' ? 'Total estimasi' : receipt ? 'Total diterima' : 'Total dibayar'
+  const amount = settled || receipt ? money.paid : settlement ? money.remaining : money.total
 
   function newPage() {
     page = pdf.addPage([width, height])
@@ -103,26 +107,32 @@ export async function composeEditionFive(doc: Doc, state: State, edition = 5) {
     }
   }
 
-  if (statement) {
+  if (formal) {
+    centered(company, y - 9, fit(company, contentWidth, 17, bold), bold)
+    line(y - 23, accent)
+    draw(title, edge, y - 48, 18, bold)
+    right(reference, rightEdge - 2, y - 47, 10, regular, muted)
+    y -= 72
+  } else if (statement) {
     page.drawRectangle({ x: edge, y: y - 84, width: contentWidth, height: 91, color: accent })
     draw(company, edge + 16, y - 15, fit(company, 260, 11, bold), bold, white)
-    draw(title, edge + 16, y - 51, fit(title, 270, 29, bold), bold, white)
+    draw(title, edge + 16, y - 51, fit(title, 270, refined ? 21 : 29, bold), bold, white)
     draw(reference, edge + 16, y - 70, 9, regular, white)
     right(amountLabel, rightEdge - 16, y - 19, 9, bold, white)
-    right(rupiah(amount), rightEdge - 16, y - 44, 20, bold, white, 166)
+    right(rupiah(amount), rightEdge - 16, y - 44, refined ? 17 : 20, bold, white, 166)
     if (doc.due) right((doc.kind === 'estimate' ? 'Berlaku sampai ' : 'Jatuh tempo ') + formatDate(doc.due), rightEdge - 16, y - 69, 9.5, regular, white)
     y -= 111
   } else if (technical) {
     draw(company, edge, y, fit(company, 340, 12, bold), bold, accent)
     line(y - 10, accent)
-    draw(title, edge, y - 43, fit(title, 345, 30, bold), bold)
+    draw(title, edge, y - 43, fit(title, 345, refined ? 21 : 30, bold), bold)
     right('Nomor dokumen', rightEdge, y - 25, 8.5, regular, muted)
     right(reference, rightEdge, y - 42, 11.5, mono, accent)
     y -= 69
   } else if (register) {
     page.drawRectangle({ x: edge, y: y - 61, width: contentWidth, height: 64, borderWidth: .8, borderColor: rule })
     draw(company, edge + 12, y - 15, fit(company, 300, 11, bold), bold)
-    draw(title, edge + 12, y - 43, fit(title, 325, 22, bold), bold)
+    draw(title, edge + 12, y - 43, fit(title, 325, refined ? 19 : 22, bold), bold)
     right(reference, rightEdge - 12, y - 39, 10, regular, muted)
     y -= 87
   } else if (modern && template === 'klasik') {
@@ -130,11 +140,11 @@ export async function composeEditionFive(doc: Doc, state: State, edition = 5) {
     right(reference, rightEdge, y - 3, 10.5, regular, muted)
     line(y - 16, accent)
     line(y - 19)
-    draw(title, edge, y - 65, fit(title, contentWidth, 39, bold), bold)
+    draw(title, edge, y - 65, fit(title, contentWidth, refined ? 23 : 39, bold), bold)
     y -= 92
   } else if (modern) {
     draw(company, edge, y - 10, fit(company, 245, 15, bold), bold, accent)
-    right(title, rightEdge - 3, y - 19, 32, bold, ink, 250)
+    right(title, rightEdge - 3, y - 19, refined ? 22 : 32, bold, ink, 250)
     right(reference, rightEdge, y - 38, 10, regular, muted)
     line(y - 52, accent)
     y -= 75
@@ -213,8 +223,8 @@ export async function composeEditionFive(doc: Doc, state: State, edition = 5) {
   y -= 14
   if (doc.title) {
     space(37)
-    flow('Pekerjaan', labelSize, regular, muted, 14)
-    flow(doc.title, register ? 14 : modern && template === 'klasik' ? 18 : 16, bold, ink, 21)
+    flow(formal ? 'Perihal' : 'Pekerjaan', labelSize, regular, muted, 14)
+    flow(doc.title, refined ? 14 : register ? 14 : modern && template === 'klasik' ? 18 : 16, bold, ink, refined ? 19 : 21)
     y -= 9
   }
 
@@ -229,7 +239,7 @@ export async function composeEditionFive(doc: Doc, state: State, edition = 5) {
       line(y - 8)
     }
     const tableInk = !modern && template === 'kontras' ? white : muted
-    if (technical) draw('No.', edge + 8, y, labelSize, bold, tableInk)
+    if (numbered) draw('No.', edge + 8, y, labelSize, bold, tableInk)
     draw('Uraian pekerjaan atau barang', columns.description, y, labelSize, bold, tableInk)
     right('Jumlah', columns.quantity, y, labelSize, bold, tableInk)
     right('Harga satuan', columns.price, y, labelSize, bold, tableInk)
@@ -258,7 +268,7 @@ export async function composeEditionFive(doc: Doc, state: State, edition = 5) {
         needsHeader = true
       }
       if (needsHeader) { tableHead(); needsHeader = false }
-      if (technical) draw(String(row + 1).padStart(2, '0'), edge + 8, y, 9, mono, muted)
+      if (numbered) draw(String(row + 1).padStart(2, '0'), edge + 8, y, 9, mono, muted)
       for (let index = 0; index < count; index++) {
         if (y - rowLeading < bottom) {
           newPage()
@@ -290,11 +300,11 @@ export async function composeEditionFive(doc: Doc, state: State, edition = 5) {
   const amountX = rightEdge - (statement || register ? 246 : 228)
   if (settlement || receipt) {
     draw('Nilai transaksi', amountX + 12, y, 9.5, regular, muted); right(rupiah(money.total), rightEdge - 11, y, 10)
-    if (settlement) {
+    if (settlement && !settled) {
       draw('Sudah diterima', amountX + 12, y - 18, 9.5, regular, muted)
       right(rupiah(money.paid), rightEdge - 11, y - 18, 10)
     }
-    y -= settlement ? 47 : 29
+    y -= settlement && !settled ? 47 : 29
   }
   const inverse = !modern && template === 'kontras'
   if (modern && (template === 'standar' || template === 'klasik' || register)) {
@@ -317,11 +327,42 @@ export async function composeEditionFive(doc: Doc, state: State, edition = 5) {
 
   note('Estimasi pengerjaan', doc.lead)
   if (doc.kind === 'note' || (doc.kind === 'receipt' && !money.history.length)) note('Dibayar melalui', doc.method)
+  if (settled) {
+    const latest = money.history.filter(entry => entry.amount > 0).at(-1)
+    const stagingPayment = !doc.issuedAt && doc.paidOnIssue && money.history.reduce((sum, entry) => sum + entry.amount, 0) < money.total
+    const date = stagingPayment ? doc.paymentDate || doc.date : latest?.date ?? ''
+    const method = stagingPayment ? doc.method : latest?.method ?? ''
+    note('Lunas', [date && formatDate(date), method].filter(Boolean).join('  ·  '))
+  }
   if (doc.kind === 'receipt' && money.history.length) {
     note('Riwayat pembayaran', money.history.map(entry => [formatDate(entry.date), entry.amount < 0 ? 'Koreksi' : entry.method, rupiah(entry.amount)].join('  ·  ')).join('\n'))
   }
   if (settlement && money.remaining && issuer.account) note('Rekening pembayaran', [issuer.bank, issuer.account, issuer.accountName].filter(Boolean).join('  ·  '))
   note('Catatan', doc.description)
+
+  if (refined && doc.signoff) {
+    const signature = doc.signoff
+    const signerWidth = 148
+    const signerX = rightEdge - signerWidth
+    const names = [{ name: signature.issuer || company, x: signerX }]
+    if (signature.counterparty) names.push({ name: signature.recipient || doc.customer.name, x: edge })
+    const signatures = names.map(({ name, x }) => ({ lines: wrapPdfText(name, signerWidth, bold, 10), x }))
+    const lines = Math.max(...signatures.map(entry => entry.lines.length))
+    space((signature.meterai ? 121 : 107) + lines * 13)
+    y -= 13
+    draw('Hormat kami,', signerX, y, 10, regular, muted)
+    if (signature.counterparty) draw('Disetujui oleh,', edge, y, 10, regular, muted)
+    if (signature.meterai) {
+      page.drawRectangle({ x: signerX, y: y - 71, width: 72, height: 53, borderWidth: .6, borderColor: rule })
+      draw('Ruang meterai', signerX + 7, y - 29, 8.5, regular, muted)
+    }
+    line(y - 72, rule, signerX, rightEdge)
+    if (signature.counterparty) line(y - 72, rule, edge, edge + signerWidth)
+    for (const { lines: nameLines, x } of signatures) {
+      nameLines.forEach((part, index) => draw(part, x, y - 88 - index * 13, 10, bold))
+    }
+    if (signature.meterai) draw('Tanggal: __________________', signerX, y - 91 - lines * 13, 8.5, regular, muted)
+  }
 
   const pages = pdf.getPages()
   for (const [index, sheet] of pages.entries()) {

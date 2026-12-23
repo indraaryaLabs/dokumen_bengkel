@@ -5,6 +5,7 @@ import { apply, balances, cleanState, createFrom, defaultProfile, docTotal, newD
 import { currentTemplateVersion, documentTemplates, printEditions, templateChoices } from '../src/document-templates.ts'
 import { BUSINESS_NAME } from '../src/branding.ts'
 import { documentFile } from '../src/pdf.ts'
+import { archiveCsv } from '../src/archive-csv.ts'
 import { wrapPdfText } from '../src/pdf-text.ts'
 import { filterArchive, invoiceQueue, nextDocument } from '../src/ledger.ts'
 import { localDatabase } from '../scripts/local-database.mjs'
@@ -14,6 +15,7 @@ const id = () => crypto.randomUUID()
 const initial = { ...cleanState(), profile: { ...defaultProfile, name: 'Bengkel Contoh' } }
 const sample = (kind, price = 12_500_000) => {
   const doc = newDocument(kind)
+  if (kind === 'invoice') doc.paidOnIssue = false
   doc.title = 'Fabrikasi kopling bor'
   doc.customer.name = 'PT Contoh'
   if (doc.lines.length) Object.assign(doc.lines[0], { label: 'Bubut badan kopling', price })
@@ -28,6 +30,7 @@ test('DP dari estimasi dibawa ke satu invoice dan dokumen sisa dibekukan saat di
   state = apply(state, payment(estimate, 5_000_000), id())
   const issuedEstimate = state.docs[0]
   const invoiceDraft = createFrom(issuedEstimate, 'invoice')
+  invoiceDraft.paidOnIssue = false
   state = issue(state, invoiceDraft)
   const invoice = state.docs[0]
   assert.equal(balances(invoice, state).remaining, 7_500_000)
@@ -70,6 +73,36 @@ test('nota mencatat pembayaran tunggal dan dokumen terbit tidak dapat ditimpa', 
   assert.throws(() => apply(state, { type: 'save', doc, expected: 0 }, id()), /dikunci/)
 })
 
+test('invoice lunas mencatat sisa setelah DP dan revisi tidak menduplikasi pembayaran', () => {
+  const estimate = sample('estimate', 2_000_000)
+  let state = issue(initial, estimate)
+  state = apply(state, payment(estimate, 350_000), id())
+  const draft = { ...createFrom(state.docs[0], 'invoice'), method: 'Tunai', paymentDate: today() }
+  assert.equal(draft.paidOnIssue, true)
+  assert.equal(balances(draft, state).remaining, 0)
+  state = issue(state, draft)
+  const invoice = state.docs[0]
+  assert.equal(invoice.snapshot.remaining, 0)
+  assert.equal(invoice.snapshot.paid, 2_000_000)
+  assert.equal(state.entries.at(-1).amount, 1_650_000)
+  assert.equal(state.entries.at(-1).method, 'Tunai')
+  state = issue(state, { ...createFrom(invoice, 'invoice', true), paidOnIssue: true })
+  assert.equal(state.entries.length, 2)
+  assert.equal(invoiceQueue(state).length, 0)
+})
+
+test('CSV Excel lokal mempertahankan kolom, nominal angka, dan mengamankan teks', () => {
+  const doc = sample('invoice', 25_000)
+  doc.customer.name = '=1+2'
+  doc.title = 'Pompa Ø; model "A"\nPengecekan'
+  const csv = archiveCsv(issue(initial, doc))
+  const [head, row, tail] = csv.split('\r\n')
+  assert.ok(head.startsWith('\uFEFF"Nomor";"Jenis dokumen"'))
+  assert.match(row, /;"'=1\+2";"Pompa Ø; model ""A"" Pengecekan";/)
+  assert.match(row, /;25000;0;25000$/)
+  assert.equal(tail, '')
+})
+
 test('dokumen manual dan versi invoice lama mempertahankan snapshot', () => {
   const balance = { ...sample('balance'), reference: 'Nota kertas 34', externalTotal: 1_000_000, externalPaid: 250_000 }
   let state = issue(initial, balance)
@@ -102,7 +135,7 @@ test('nama penerbit baru berlaku untuk draf dan PDF dengan profil lama', async (
   assert.equal(parsed.getAuthor(), BUSINESS_NAME)
 })
 
-test('lima template tersimpan pada draf, diterbitkan ke PDF A4, dan dibekukan di arsip', async () => {
+test('template tersimpan pada draf, diterbitkan ke PDF A4, dan dibekukan di arsip', async () => {
   for (const template of templateChoices) {
     const draft = { ...sample('invoice'), template }
     const saved = apply(initial, { type: 'save', doc: draft, expected: 0 }, id())
@@ -127,6 +160,7 @@ test('lima template tersimpan pada draf, diterbitkan ke PDF A4, dan dibekukan di
     const editionFivePdf = await PDFDocument.load(await (await documentFile(editionFive, issued)).arrayBuffer())
     assert.equal(editionFivePdf.getKeywords(), {
       standar: 'Arsip', presisi: 'Lembar Teknik', klasik: 'Surat', bingkai: 'Register', kontras: 'Kop Gelap',
+      formal: 'Surat Resmi',
     }[template])
   }
   const invalid = issue(initial, { ...sample('invoice'), template: '__proto__' })

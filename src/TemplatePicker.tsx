@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Check } from 'lucide-react'
 import { PrintPreview, usePrintDocument } from './PrintPreview'
-import type { Doc, State } from './model'
+import { defaultSignoff, type Doc, type State } from './model'
 import { printEditions, templateChoices, type DocumentTemplate } from './document-templates'
 import { Dialog, ErrorText } from './ui'
 
@@ -9,7 +9,10 @@ export function TemplatePicker({ current, apply, close, doc, state }: {
   current: DocumentTemplate; apply: (id: DocumentTemplate) => void; close: () => void; doc: Doc; state: State
 }) {
   const [selected, setSelected] = useState(current)
-  const draft = useMemo(() => ({ ...doc, template: selected }), [doc, selected])
+  const draft = useMemo(() => ({
+    ...doc, template: selected,
+    signoff: doc.signoff ?? (selected === 'formal' && current !== 'formal' ? defaultSignoff : undefined),
+  }), [doc, selected, current])
   const print = usePrintDocument(draft, state)
   return <Dialog title="Pilih template dokumen" onClose={close} className="template-dialog">
     <div className="template-studio">

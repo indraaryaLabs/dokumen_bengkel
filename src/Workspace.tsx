@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronDown, ChevronRight, Download, FileText, LockKeyhole, LogOut, Plus, Search, Settings2, Wallet, X } from 'lucide-react'
-import { documentKinds, balances, createFrom, duplicate, formatDate, newDocument, normalizedPhone, paperTitle, rupiah, statusFor, type Action, type Doc, type Kind, type State } from './model'
+import { documentKinds, createFrom, duplicate, formatDate, newDocument, normalizedPhone, paperTitle, rupiah, type Action, type Doc, type Kind, type State } from './model'
+import { archiveCsv } from './archive-csv'
 import { archivedValue, filterArchive, filters, invoiceQueue, isOverdue, nextDocument, paymentDocument, type Filter } from './ledger'
 import { BUSINESS_NAME } from './branding'
 import { Brand, Dialog, DocChooser, ErrorText, KindIcon, Status } from './ui'
@@ -95,6 +96,7 @@ export function Workspace({ state, commit, theme, onTheme, onLock, onLogout, ref
     })
   }
   async function section(type: Section) {
+    if (screen.type === type) return
     try { if (screen.type === 'editor') await exitEditor.current?.() }
     catch { return }
     navigate({ type })
@@ -121,7 +123,10 @@ export function Workspace({ state, commit, theme, onTheme, onLock, onLogout, ref
     if (screen.type === 'list' || screen.type === 'payments') setReturnSection(screen.type)
     doc.issuedAt ? navigate({ type: 'detail', id: doc.id }) : edit(doc)
   }
-  function issued(doc: Doc) { navigate({ type: 'detail', id: doc.id }, true); setToast(documentKinds[doc.kind].label + ' telah terbit.') }
+  function issued(doc: Doc) {
+    navigate({ type: 'detail', id: doc.id }, true)
+    setToast(doc.kind === 'invoice' && doc.snapshot?.remaining === 0 ? 'Invoice terbit dan tercatat lunas.' : documentKinds[doc.kind].label + ' telah terbit.')
+  }
   function createRelated(doc: Doc, kind: 'invoice' | 'balance' | 'receipt') {
     const existing = nextDocument(state, doc, kind)
     existing ? open(existing) : edit(createFrom(doc, kind))
@@ -159,19 +164,7 @@ export function Workspace({ state, commit, theme, onTheme, onLock, onLogout, ref
     edit(newDocument(kind))
   }
   function exportCsv() {
-    const value = (input: string | number) => {
-      const cell = String(input)
-      const safe = /^\s*[=+\-@]/.test(cell) ? "'" + cell : cell
-      return '"' + safe.replaceAll('"', '""') + '"'
-    }
-    const records = [
-      ['Nomor', 'Jenis', 'Tanggal', 'Pelanggan', 'Pekerjaan', 'Status', 'Nilai IDR', 'Diterima IDR', 'Sisa IDR'],
-      ...state.docs.filter(doc => doc.issuedAt).map(doc => {
-        const { paid, remaining } = balances(doc, state, Boolean(doc.supersededBy))
-        return [doc.number, paperTitle(doc), doc.date, doc.customer.name, doc.title, statusFor(doc, state), archivedValue(doc, state), paid, remaining]
-      }),
-    ]
-    const url = URL.createObjectURL(new Blob(['\uFEFF', records.map(row => row.map(value).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' }))
+    const url = URL.createObjectURL(new Blob([archiveCsv(state)], { type: 'text/csv;charset=utf-8' }))
     const download = document.createElement('a')
     download.href = url
     download.download = 'arsip-bengkel-las-bubut-ilham.csv'
@@ -183,7 +176,7 @@ export function Workspace({ state, commit, theme, onTheme, onLock, onLogout, ref
     <header className="masthead">
       <div className="masthead-inner">
         <button className="brand-link" onClick={() => void section('list')}><Brand /></button>
-        <nav aria-label="Ruang kerja" className="main-nav">
+        <nav aria-label="Ruang kerja" className="main-nav" data-active={active}>
           {sections.map(item =>
             <button key={item.type} aria-current={active === item.type ? 'page' : undefined} onClick={() => void section(item.type)}>{item.title}</button>)}
         </nav>
@@ -197,7 +190,7 @@ export function Workspace({ state, commit, theme, onTheme, onLock, onLogout, ref
     <div className="workspace" data-screen={screen.type}>
       {screen.type === 'list' && <main className="content list-page">
         <div className="page-heading archive-heading">
-          <div><h1>Dokumen</h1><p className="muted">{state.docs.length ? state.docs.length + ' dokumen' : 'Arsip pekerjaan bengkel'}</p></div>
+          <div><h1>Arsip dokumen</h1><p className="muted">{state.docs.length ? state.docs.length + ' dokumen' : 'Estimasi, invoice, dan nota bengkel'}</p></div>
           {!!queue.length && <button className="archive-total" onClick={() => void section('payments')}><span><small>Sisa invoice</small><strong className="num">{rupiah(outstanding)}</strong></span><ChevronRight size={18} /></button>}
         </div>
         <section className="listing" aria-label="Arsip dokumen">
@@ -208,7 +201,7 @@ export function Workspace({ state, commit, theme, onTheme, onLock, onLogout, ref
                 {search && <button className="icon-btn search-clear" onClick={() => setSearch('')} aria-label="Hapus pencarian"><X size={15} /></button>}
               </label>
               <label className="select-label"><span className="sr-only">Jenis dokumen</span><select value={kindFilter} onChange={event => setKindFilter(event.target.value as Kind | '')}><option value="">Semua jenis</option>{(Object.keys(documentKinds) as Kind[]).map(kind => <option key={kind} value={kind}>{documentKinds[kind].label}</option>)}</select><ChevronDown size={15} /></label>
-              {state.docs.some(doc => doc.issuedAt) && <button className="icon-btn export" title="Ekspor CSV" aria-label="Ekspor CSV" onClick={exportCsv}><Download size={17} /></button>}
+              {state.docs.some(doc => doc.issuedAt) && <button className="button secondary archive-export" onClick={exportCsv}><Download size={16} /> Ekspor CSV</button>}
             </div>
           </div>
           {shown.length ? <div className="doc-list">

@@ -21,6 +21,7 @@ function reply(data, status = 200, cookies = []) {
 
 function exampleState() {
   const draft = newDocument('invoice')
+  draft.paidOnIssue = false
   draft.title = 'Fabrikasi dudukan pompa'
   draft.customer.name = 'PT Contoh Teknik'
   draft.lines[0] = { ...draft.lines[0], label: 'Dudukan baja 8 mm', detail: 'Potong, las, dan periksa kelurusan.', qty: '2', unit: 'set', price: 425_000 }

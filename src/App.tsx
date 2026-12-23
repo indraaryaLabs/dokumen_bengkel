@@ -149,13 +149,8 @@ function LockScreen({ starting, setup, portfolio, loginUrl, startError, unlock, 
     finally { setBusy(false) }
   }
   return <main className="lock-layout">
-    <div className="lock-identity">
-      <Brand name="SatuArah" inverse />
-      <div className="identity-ruling" aria-hidden="true"><i /><i /><i /><i /></div>
-      <div className="identity-caption">{BUSINESS_NAME}</div>
-    </div>
     <div className="lock-content">
-      <div className="lock-mobile-brand"><Brand /></div>
+      <div className="lock-top"><Brand /><span>Akses privat</span></div>
       <div className="lock-card">
         <div className="lock-context"><LockKeyhole size={15} strokeWidth={1.7} /> {portfolio ? 'Ruang portofolio' : 'Akses pemilik'}</div>
         <h1>{starting ? 'Membuka ruang kerja' : recovering ? 'Pulihkan PIN' : setup ? 'Buat PIN Anda' : 'Masuk dengan PIN'}</h1>
@@ -178,6 +173,15 @@ function LockScreen({ starting, setup, portfolio, loginUrl, startError, unlock, 
           </form>}
       </div>
       <div className="lock-footer">SatuArah</div>
+    </div>
+    <div className="lock-identity">
+      <div className="identity-body"><h2>Ruang kerja dokumen</h2><p>Estimasi, invoice, dan bukti pembayaran bengkel.</p></div>
+      <div className="lock-paper" aria-hidden="true">
+        <div className="lock-paper-header"><span>{BUSINESS_NAME}</span><strong>Invoice</strong></div>
+        <div className="lock-paper-contact"><i /><i /></div>
+        <div className="lock-paper-lines"><i /><i /><i /><i /></div>
+        <div className="lock-paper-total"><i /><i /></div>
+      </div>
     </div>
   </main>
 }

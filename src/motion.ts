@@ -20,6 +20,21 @@ export function changeView(update: () => void, { selector = '.workspace', direct
   }
   transition?.skipTransition()
   if (!motionAllowed()) { commit(); return }
+  if (direction === 'section') {
+    const workspace = document.querySelector(selector)
+    if (!workspace?.animate) { commit(); return }
+    animations.get(workspace)?.cancel()
+    const exit = workspace.animate([{ opacity: 1 }, { opacity: .68 }], { duration: 110, easing: 'ease-in', fill: 'forwards' })
+    animations.set(workspace, exit)
+    void exit.finished.then(() => {
+      if (step !== version) { exit.cancel(); return }
+      commit()
+      exit.cancel()
+      const enter = workspace.animate([{ opacity: .64 }, { opacity: 1 }], { duration: 410, easing: 'cubic-bezier(.22,.72,.22,1)' })
+      animations.set(workspace, enter)
+    }).catch(() => undefined)
+    return
+  }
   if (document.startViewTransition) {
     const root = document.documentElement
     root.dataset.navigation = direction

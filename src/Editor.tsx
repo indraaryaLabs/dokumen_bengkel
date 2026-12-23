@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowLeft, ArrowRight, ChevronDown, CircleCheck, Download, Ellipsis, Check, LayoutTemplate, PencilLine, Plus, Trash2 } from 'lucide-react'
-import { balances, documentKinds, lineTotal, MAX_MONEY, newLine, paperTemplate, paperTitle, paymentMethods, rupiah, units, validateIssue, type Customer, type Doc, type Line, type Method, type State } from './model'
+import { balances, defaultSignoff, documentKinds, lineTotal, MAX_MONEY, newLine, paperTemplate, paperTitle, paymentMethods, rupiah, today, units, validateIssue, type Customer, type Doc, type Line, type Method, type State } from './model'
 import { Dialog, ErrorText } from './ui'
 import { ExportDialog } from './ExportDialog'
 import { PrintPreview, usePrintDocument } from './PrintPreview'
@@ -75,7 +75,7 @@ export function Editor({ initial, state, customers, savedLines, commit, onBack, 
   }
 
   function useTemplate(template: DocumentTemplate) {
-    if (template !== paperTemplate(current.current)) write({ template })
+    if (template !== paperTemplate(current.current)) write({ template, signoff: current.current.signoff ?? (template === 'formal' ? { ...defaultSignoff } : undefined) })
     setChoosingTemplate(false)
   }
 
@@ -244,7 +244,6 @@ export function Editor({ initial, state, customers, savedLines, commit, onBack, 
             <label>Tanggal dokumen<input type="date" required value={doc.date} onChange={event => write({ date: event.target.value })} /></label>
             {(doc.kind === 'estimate' || doc.kind === 'invoice' || doc.kind === 'balance') &&
               <label>{doc.kind === 'estimate' ? 'Berlaku sampai' : 'Jatuh tempo'}<input type="date" min={doc.date} value={doc.due} onChange={event => write({ due: event.target.value })} /></label>}
-            {doc.kind === 'note' && <label>Metode pembayaran<select value={doc.method} onChange={event => write({ method: event.target.value as Method })}>{paymentMethods.map(method => <option key={method}>{method}</option>)}</select></label>}
           </div>
         </section>
         {!isSettlement && <section className="form-section items-panel">
@@ -263,6 +262,24 @@ export function Editor({ initial, state, customers, savedLines, commit, onBack, 
           </div>
           <button type="button" className="text-button editor-add" disabled={doc.lines.length >= 100} onClick={addLine}><Plus size={18} /> Tambah item</button>
         </section>}
+        {(doc.kind === 'invoice' || doc.kind === 'note') && <section className="form-section editor-payment">
+          <h2>Pembayaran</h2>
+          {doc.kind === 'invoice' && <label className="checkbox"><input type="checkbox" checked={doc.paidOnIssue === true} onChange={event => write({ paidOnIssue: event.target.checked, paymentDate: doc.paymentDate || today() })} /> Catat lunas saat diterbitkan</label>}
+          {(doc.kind === 'note' || doc.paidOnIssue) && <div className="field-grid">
+            <label>Metode pembayaran<select value={doc.method} onChange={event => write({ method: event.target.value as Method })}>{paymentMethods.map(method => <option key={method}>{method}</option>)}</select></label>
+            <label>Tanggal pembayaran<input type="date" required max={today()} value={doc.paymentDate || doc.date} onChange={event => write({ paymentDate: event.target.value })} /></label>
+          </div>}
+        </section>}
+        <section className="form-section editor-signoff">
+          <label className="checkbox"><input type="checkbox" checked={Boolean(doc.signoff)} onChange={event => write({ signoff: event.target.checked ? { ...defaultSignoff } : undefined })} /> Tambahkan ruang tanda tangan</label>
+          {doc.signoff && <div className="field-grid">
+            <label className="full">Nama penanda tangan<input value={doc.signoff.issuer} placeholder="Nama penerbit" maxLength={100} onChange={event => write({ signoff: { ...defaultSignoff, ...current.current.signoff, issuer: event.target.value } })} /></label>
+            <label className="checkbox"><input type="checkbox" checked={doc.signoff.counterparty} onChange={event => write({ signoff: { ...defaultSignoff, ...current.current.signoff, counterparty: event.target.checked } })} /> Tanda tangan pelanggan</label>
+            <label className="checkbox"><input type="checkbox" checked={doc.signoff.meterai} onChange={event => write({ signoff: { ...defaultSignoff, ...current.current.signoff, meterai: event.target.checked } })} /> Sisakan ruang meterai</label>
+            {doc.signoff.counterparty && <label className="full">Nama penanda tangan pelanggan<input value={doc.signoff.recipient} placeholder={doc.customer.name || 'Nama pelanggan'} maxLength={100} onChange={event => write({ signoff: { ...defaultSignoff, ...current.current.signoff, recipient: event.target.value } })} /></label>}
+            {doc.signoff.meterai && <small className="full muted">Tempel meterai fisik setelah dicetak atau bubuhkan e-Meterai pada PDF melalui penyedia resmi.</small>}
+          </div>}
+        </section>
         <section className="form-section editor-notes">
           <details className="expander" open={Boolean(initial.description || initial.lead || initial.quote) || undefined}>
             <summary>{doc.kind === 'estimate' ? 'Catatan & estimasi pengerjaan' : 'Catatan untuk pelanggan'}<ChevronDown size={17} /></summary>

@@ -21,12 +21,15 @@ export type Profile = {
 }
 export type Customer = { name: string; phone: string; address: string }
 export type Line = { id: string; label: string; detail: string; qty: string; unit: string; price: number }
+export type Signoff = { issuer: string; recipient: string; counterparty: boolean; meterai: boolean }
+export const defaultSignoff: Signoff = { issuer: '', recipient: '', counterparty: false, meterai: false }
 export type Entry = { id: string; ledger: string; amount: number; method: Method; date: string; note: string; reverses: string }
 export type Snapshot = { profile: Profile; total: number; paid: number; remaining: number; history: Entry[]; reference: string; templateVersion?: number; template?: DocumentTemplate }
 export type Doc = {
   id: string; kind: Kind; ledger: string; source: string; revises: string; supersededBy: string; version: number
   template?: DocumentTemplate; title: string; customer: Customer; lines: Line[]; date: string; due: string; lead: string; description: string
   quote: boolean; method: Method; reference: string; externalTotal: number; externalPaid: number
+  paidOnIssue?: boolean; paymentDate?: string; signoff?: Signoff
   number: string; issuedAt: string; updatedAt: string; snapshot: Snapshot | null
 }
 export type State = { revision: number; profile: Profile; docs: Doc[]; entries: Entry[]; serials: Record<string, number> }
@@ -56,6 +59,7 @@ export function newDocument(kind: Kind): Doc {
     id, kind, ledger: id, source: '', revises: '', supersededBy: '', version: 0, template: defaultDocumentTemplate, title: '',
     customer: { name: '', phone: '', address: '' }, lines: ['estimate', 'invoice', 'note'].includes(kind) ? [newLine()] : [],
     date: today(), due: '', lead: '', description: '', quote: false, method: 'Transfer', reference: '',
+    paidOnIssue: kind === 'invoice', paymentDate: today(),
     externalTotal: 0, externalPaid: 0, number: '', issuedAt: '', updatedAt: '', snapshot: null,
   }
 }
@@ -68,6 +72,7 @@ export function createFrom(source: Doc, kind: Kind, revise = false): Doc {
     quote: revise && source.quote, due: revise ? source.due : '', lead: source.lead, method: source.method,
     ledger: source.ledger, source: revise ? source.source : source.id, revises: revise ? source.id : '',
     reference: revise ? source.reference : '', externalTotal: revise ? source.externalTotal : 0, externalPaid: revise ? source.externalPaid : 0,
+    paidOnIssue: kind === 'invoice' && !revise, signoff: source.signoff ? { ...source.signoff } : undefined,
   }
 }
 
@@ -107,7 +112,7 @@ export function balances(doc: Doc, state: State, frozen = false): Snapshot {
   if (doc.kind === 'balance' || doc.kind === 'receipt') {
     total = source ? docTotal(activeInvoice(state, source.ledger) ?? source) : doc.externalTotal
     paid = source ? paid : doc.externalPaid
-  } else if (doc.kind === 'note' && !doc.issuedAt) {
+  } else if (!doc.issuedAt && (doc.kind === 'note' || doc.kind === 'invoice' && doc.paidOnIssue)) {
     paid = total
   }
   return { total, paid, remaining: Math.max(0, total - paid), history, profile: { ...state.profile, name: BUSINESS_NAME }, reference: source?.number || doc.reference }
@@ -198,6 +203,12 @@ function cleanDoc(state: State, input: Doc, old: Doc | undefined, stamp: string)
     }, lines, date: validDate(input.date) ? input.date : today(), due: validDate(input.due) ? input.due : '',
     lead: trim(input.lead, 120), description: trim(input.description, 1200), quote: input.quote === true,
     method: paymentMethods.includes(input.method) ? input.method : 'Transfer',
+    paidOnIssue: kind === 'invoice' && input.paidOnIssue === true,
+    paymentDate: validDate(input.paymentDate) ? input.paymentDate : undefined,
+    signoff: input.signoff && typeof input.signoff === 'object' ? {
+      issuer: trim(input.signoff.issuer, 100), recipient: trim(input.signoff.recipient, 100),
+      counterparty: input.signoff.counterparty === true, meterai: input.signoff.meterai === true,
+    } : undefined,
     reference: trim(input.reference, 100), externalTotal: money(input.externalTotal) ? input.externalTotal : 0,
     externalPaid: money(input.externalPaid) ? input.externalPaid : 0, number: '', issuedAt: '', updatedAt: stamp, snapshot: null,
   }
@@ -206,6 +217,10 @@ function cleanDoc(state: State, input: Doc, old: Doc | undefined, stamp: string)
 export function validateIssue(doc: Doc, state: State) {
   must(doc.title.trim() && doc.customer.name.trim(), 'Isi judul pekerjaan dan nama pelanggan.')
   must(!doc.due || doc.due >= doc.date, 'Tanggal jatuh tempo atau masa berlaku harus sama atau setelah tanggal dokumen.')
+  if (doc.kind === 'note' || doc.kind === 'invoice' && doc.paidOnIssue) {
+    const date = doc.paymentDate || doc.date
+    must(validDate(date) && date <= today(), 'Masukkan tanggal pembayaran yang sudah diterima.')
+  }
   if (doc.kind === 'estimate' || doc.kind === 'invoice' || doc.kind === 'note') {
     must(doc.lines.length && doc.lines.every(line => line.label.trim() && /^\d{1,6}([.,]\d{1,3})?$/.test(line.qty) &&
       Number(line.qty.replace(',', '.')) > 0 && Number(line.qty.replace(',', '.')) <= 100_000), 'Isi nama dan jumlah yang valid pada setiap item.')
@@ -254,9 +269,10 @@ export function apply(state: State, action: Action, operation: string, stamp = n
       next.serials[key] = sequence
       doc.number = documentKinds[doc.kind].prefix + '-' + doc.date.slice(0, 4) + '-' + String(sequence).padStart(4, '0')
       doc.issuedAt = stamp
-      if (doc.kind === 'note') {
-        next.entries.push({ id: operation, ledger: doc.ledger, amount: docTotal(doc), date: doc.date,
-          method: doc.method, note: 'Pembayaran nota', reverses: '' })
+      if (doc.kind === 'note' || doc.kind === 'invoice' && doc.paidOnIssue) {
+        const amount = docTotal(doc) - currentPaid(state, doc.ledger)
+        if (amount > 0) next.entries.push({ id: operation, ledger: doc.ledger, amount, date: doc.paymentDate || doc.date,
+          method: doc.method, note: doc.kind === 'note' ? 'Pembayaran nota' : 'Dilunasi saat penerbitan', reverses: '' })
       }
       doc.snapshot = { ...balances(doc, next), templateVersion: currentTemplateVersion, template: doc.template }
       if (doc.revises) next.docs = next.docs.map(item => item.id === doc.revises ? { ...item, supersededBy: doc.id } : item)

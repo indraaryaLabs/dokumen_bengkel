@@ -5,6 +5,7 @@ import '@fontsource-variable/geist-mono'
 import './styles.css'
 import './workspace.css'
 import './document-workflow.css'
+import './appearance.css'
 import { App } from './App'
 
 declare const __VERCEL_PREVIEW_DEMO__: boolean
