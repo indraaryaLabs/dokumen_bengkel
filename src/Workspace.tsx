@@ -62,9 +62,8 @@ export function Workspace({ state, commit, theme, onTheme, onLock, onLogout, ref
         }
       }
       if (navigation !== navEpoch.current) return
-      changeView(() => setScreen(next))
       const top = next.type === 'list' || next.type === 'payments' ? scrollPositions.current[next.type] : 0
-      window.scrollTo({ top, behavior: 'instant' })
+      changeView(() => setScreen(next), { direction: 'backward', after: () => window.scrollTo({ top, behavior: 'instant' }) })
     }
     window.addEventListener('hashchange', change)
     return () => window.removeEventListener('hashchange', change)
@@ -80,6 +79,9 @@ export function Workspace({ state, commit, theme, onTheme, onLock, onLogout, ref
     if (screen.type === 'list' || screen.type === 'payments') scrollPositions.current[screen.type] = window.scrollY
     const hash = next.type === 'settings' ? '#pengaturan' : next.type === 'payments' ? '#pembayaran' :
       next.type === 'detail' ? '#dokumen/' + next.id : next.type === 'editor' ? '#dokumen/' + next.doc.id : ''
+    const toDocument = next.type === 'editor' || next.type === 'detail'
+    const fromDocument = screen.type === 'editor' || screen.type === 'detail'
+    const top = next.type === 'list' || next.type === 'payments' ? scrollPositions.current[next.type] : 0
     changeView(() => {
       if (location.hash !== hash) {
         const url = location.pathname + location.search + hash
@@ -87,9 +89,10 @@ export function Workspace({ state, commit, theme, onTheme, onLock, onLogout, ref
         else history.pushState({ workspaceBack: screen.type === 'list' || screen.type === 'payments' ? screen.type : null }, '', url)
       }
       setScreen(next)
+    }, {
+      direction: toDocument ? 'forward' : fromDocument ? 'backward' : 'section',
+      after: () => window.scrollTo({ top, behavior: 'instant' }),
     })
-    const top = next.type === 'list' || next.type === 'payments' ? scrollPositions.current[next.type] : 0
-    window.scrollTo({ top, behavior: 'instant' })
   }
   async function section(type: Section) {
     try { if (screen.type === 'editor') await exitEditor.current?.() }

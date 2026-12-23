@@ -123,6 +123,11 @@ test('lima template tersimpan pada draf, diterbitkan ke PDF A4, dan dibekukan di
     const editionFour = { ...invoice, snapshot: { ...invoice.snapshot, templateVersion: 4 } }
     const editionFourPdf = await PDFDocument.load(await (await documentFile(editionFour, issued)).arrayBuffer())
     assert.equal(editionFourPdf.getKeywords(), documentTemplates[template].name)
+    const editionFive = { ...invoice, snapshot: { ...invoice.snapshot, templateVersion: 5 } }
+    const editionFivePdf = await PDFDocument.load(await (await documentFile(editionFive, issued)).arrayBuffer())
+    assert.equal(editionFivePdf.getKeywords(), {
+      standar: 'Arsip', presisi: 'Lembar Teknik', klasik: 'Surat', bingkai: 'Register', kontras: 'Kop Gelap',
+    }[template])
   }
   const invalid = issue(initial, { ...sample('invoice'), template: '__proto__' })
   assert.equal(invalid.docs[0].snapshot.template, 'standar')

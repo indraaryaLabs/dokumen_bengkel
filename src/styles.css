@@ -254,10 +254,9 @@ input[type='date'] { min-height:46px; }
 }
 @media (min-width:780px) {
   .editor-form { padding:30px 32px 9px; }
-  .editor-heading { grid-template-columns:1fr auto 1fr; grid-template-rows:auto; }
-  .editor-status { grid-column:3; justify-self:end; }
-  .editor-tools { grid-column:2; grid-row:1; }
-  .editor-line,.editor-table-head { display:grid; grid-template-columns:minmax(0,3fr) minmax(67px,.8fr) minmax(76px,.9fr) minmax(120px,1.5fr) minmax(100px,1.15fr) 44px; column-gap:9px; align-items:center; }
+}
+@container editor-items (min-width:710px) {
+  .editor-line,.editor-table-head { display:grid; grid-template-columns:minmax(205px,1fr) minmax(63px,.24fr) minmax(72px,.28fr) minmax(168px,.55fr) minmax(128px,.45fr) 44px; column-gap:6px; align-items:center; }
   .editor-table-head { color:var(--muted); padding-block:9px; font-size:.75rem; border-bottom:1px solid var(--line); }
   .editor-table-head span:nth-child(5) { text-align:right; }
   .editor-line { padding-top:8px; row-gap:1px; }

@@ -1,31 +1,37 @@
+import { useMemo, useState } from 'react'
 import { Check } from 'lucide-react'
-import { DocumentPaper } from './DocumentPaper'
-import { cleanState, newDocument } from './model'
+import { PrintPreview, usePrintDocument } from './PrintPreview'
+import type { Doc, State } from './model'
 import { printEditions, templateChoices, type DocumentTemplate } from './document-templates'
-import { Dialog } from './ui'
+import { Dialog, ErrorText } from './ui'
 
-const sample = newDocument('invoice')
-sample.title = 'Fabrikasi dudukan pompa'
-sample.customer.name = 'PT Contoh Teknik'
-sample.lines[0] = { ...sample.lines[0], label: 'Dudukan baja', detail: 'Pelat 8 mm, las dan pemeriksaan dimensi', qty: '2', price: 425_000 }
-sample.date = '2026-12-23'
-const sampleState = cleanState()
-
-export function TemplatePicker({ current, apply, close }: {
-  current: DocumentTemplate; apply: (id: DocumentTemplate) => void; close: () => void
+export function TemplatePicker({ current, apply, close, doc, state }: {
+  current: DocumentTemplate; apply: (id: DocumentTemplate) => void; close: () => void; doc: Doc; state: State
 }) {
+  const [selected, setSelected] = useState(current)
+  const draft = useMemo(() => ({ ...doc, template: selected }), [doc, selected])
+  const print = usePrintDocument(draft, state)
   return <Dialog title="Pilih template dokumen" onClose={close} className="template-dialog">
-    <div className="template-choices" role="group" aria-label="Template dokumen">
-      {templateChoices.map(id => {
-        const option = printEditions[id]
-        return <button type="button" key={id} className="template-option" aria-pressed={id === current} onClick={() => apply(id)}>
-          <div className="template-mini" aria-hidden="true"><div className="template-sample">
-            <DocumentPaper doc={{ ...sample, template: id }} state={sampleState} />
-          </div></div>
-          <span className="template-option-label"><strong>{option.name}</strong>{id === current && <Check size={16} aria-hidden="true" />}</span>
-          <small>{option.description}</small>
-        </button>
-      })}
+    <div className="template-studio">
+      <fieldset className="template-options">
+        <legend className="sr-only">Template dokumen</legend>
+        {templateChoices.map(id => {
+          const option = printEditions[id]
+          return <label key={id} className="template-option" data-selected={id === selected || undefined}>
+            <input type="radio" name="document-template" value={id} checked={id === selected} onChange={() => setSelected(id)} />
+            <span className="template-option-label"><strong>{option.name}</strong>{id === selected && <Check size={16} aria-hidden="true" />}</span>
+            <small>{option.description}</small>
+          </label>
+        })}
+      </fieldset>
+      <div className="template-preview" aria-label="Pratinjau template">
+        {print.error ? <div className="print-error"><ErrorText error={print.error} /><button type="button" className="text-button" onClick={print.retry}>Coba lagi</button></div>
+          : <PrintPreview doc={draft} state={state} file={print.file} showReading={false} />}
+      </div>
+    </div>
+    <div className="template-footer">
+      <button type="button" className="button secondary" onClick={close}>Batal</button>
+      <button type="button" className="button primary" onClick={() => apply(selected)}>Gunakan {printEditions[selected].name}</button>
     </div>
   </Dialog>
 }

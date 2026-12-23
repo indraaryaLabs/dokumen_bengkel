@@ -17,8 +17,8 @@ export function DocumentPaper({ doc, state }: { doc: Doc; state: State }) {
   const showBalance = doc.kind === 'invoice' || isSettlement
   const showBank = (doc.kind === 'invoice' || doc.kind === 'balance') && money.remaining > 0 && p.account
   const edition = doc.issuedAt ? doc.snapshot?.templateVersion ?? 0 : currentTemplateVersion
-  const composed = edition >= currentTemplateVersion
-  return <article className="document-paper" aria-label={paperTitle(doc)} data-paper={template ?? undefined} data-edition={edition} style={template ? paperColors(template, edition) : undefined}>
+  const composed = edition >= 5
+  return <article className="document-paper" aria-label={paperTitle(doc)} data-paper={template ?? undefined} data-edition={edition} data-composed={composed || undefined} style={template ? paperColors(template, edition) : undefined}>
     {composed ? <header className="paper-mast">
       <div className="mast-signature">{p.logo && <img src={p.logo} alt="" />}<span>{p.name || BUSINESS_NAME}</span></div>
       <div className="mast-title"><h2>{paperTitle(doc)}</h2><span className="ref">{doc.number || 'DRAF'}</span></div>

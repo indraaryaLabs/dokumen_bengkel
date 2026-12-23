@@ -22,7 +22,7 @@ export function usePrintDocument(doc: Doc, state: State, enabled = true) {
   return { ...current, retry: () => { setResult(undefined); setAttempt(value => value + 1) } }
 }
 
-export function PrintPreview({ doc, state, file }: { doc: Doc; state: State; file?: File }) {
+export function PrintPreview({ doc, state, file, showReading = true }: { doc: Doc; state: State; file?: File; showReading?: boolean }) {
   const [loader, setLoader] = useState<{ file: File; task: PDFDocumentLoadingTask; pages: number }>()
   const active = loader?.file === file ? loader : undefined
   const [page, setPage] = useState(1)
@@ -43,7 +43,7 @@ export function PrintPreview({ doc, state, file }: { doc: Doc; state: State; fil
       task = loading
       const document = await task.promise
       if (current) setLoader({ file, task, pages: document.numPages })
-    }).catch(() => { if (current) setError('Pratinjau A4 belum bisa dimuat. Anda tetap bisa membuka isi dokumen atau mengunduh PDF.') })
+    }).catch(() => { if (current) setError('Pratinjau A4 belum bisa dimuat.') })
     return () => { current = false; void task?.destroy().catch(() => undefined) }
   }, [file, attempt])
 
@@ -84,9 +84,9 @@ export function PrintPreview({ doc, state, file }: { doc: Doc; state: State; fil
           </div>}
       </div>
     </div>
-    <details className="print-reading">
+    {showReading && <details className="print-reading">
       <summary>Isi dokumen <span>· tampilan baca</span></summary>
       <DocumentPaper doc={doc} state={state} />
-    </details>
+    </details>}
   </section>
 }

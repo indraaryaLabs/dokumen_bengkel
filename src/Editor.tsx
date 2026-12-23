@@ -66,18 +66,17 @@ export function Editor({ initial, state, customers, savedLines, commit, onBack, 
     if (next === preview) return
     const suffix = next ? '/tinjau' : ''
     history.replaceState(history.state, '', location.pathname + location.search + '#dokumen/' + current.current.id + suffix)
-    changeView(() => {
-      setPreview(next)
-    }, '.editor-grid', 590)
-    window.scrollTo({ top: 0, behavior: 'instant' })
-    requestAnimationFrame(() => document.getElementById(next ? 'review-title' : 'editor-title')?.focus({ preventScroll: true }))
+    changeView(() => setPreview(next), {
+      selector: '.editor-grid', direction: next ? 'forward' : 'backward', after: () => {
+        window.scrollTo({ top: 0, behavior: 'instant' })
+        document.getElementById(next ? 'review-title' : 'editor-title')?.focus({ preventScroll: true })
+      },
+    })
   }
 
   function useTemplate(template: DocumentTemplate) {
-    changeView(() => {
-      if (template !== paperTemplate(current.current)) write({ template })
-      setChoosingTemplate(false)
-    }, preview ? '.editor-preview' : '.template-control', 490)
+    if (template !== paperTemplate(current.current)) write({ template })
+    setChoosingTemplate(false)
   }
 
   async function submit() {
@@ -227,7 +226,7 @@ export function Editor({ initial, state, customers, savedLines, commit, onBack, 
           </div>}
         </section>}
         <div className="editor-subject"><label><span>Judul pekerjaan</span>
-          <input required maxLength={200} value={doc.title} onChange={event => write({ title: event.target.value })} placeholder="Mis. Fabrikasi dudukan pompa" />
+          <textarea required rows={1} maxLength={200} value={doc.title} onChange={event => write({ title: event.target.value.replace(/\r?\n/g, ' ') })} placeholder="Mis. Fabrikasi dudukan pompa" />
         </label></div>
         <section className="form-section invoice-identity" aria-label="Pelanggan dan tanggal">
           <div className="editor-recipient">
@@ -291,7 +290,7 @@ export function Editor({ initial, state, customers, savedLines, commit, onBack, 
       <span className="editor-total"><small>{doc.kind === 'balance' ? 'Sisa tagihan' : doc.kind === 'receipt' || doc.kind === 'note' ? 'Total dibayar' : 'Total dokumen'}</small><strong>{rupiah(doc.kind === 'balance' ? amounts.remaining : amounts.total)}</strong></span>
       <button className="button primary" form="document-editor" type="submit" disabled={busy}>{busy ? preview ? 'Menerbitkan…' : 'Menyimpan…' : preview ? 'Terbitkan ' + shortName : 'Tinjau dokumen'}{preview ? <Check size={17} /> : <ArrowRight size={16} />}</button>
     </div></div>
-    {choosingTemplate && <TemplatePicker current={template} apply={useTemplate} close={() => setChoosingTemplate(false)} />}
+    {choosingTemplate && <TemplatePicker current={template} apply={useTemplate} close={() => setChoosingTemplate(false)} doc={doc} state={state} />}
     {draftMenu && <Dialog title="Opsi draf" onClose={() => setDraftMenu(false)}><div className="choices">
       <button className="choice" onClick={() => { setDraftMenu(false); void persist().catch(() => undefined) }}>Simpan draf</button>
       <button className="choice" onClick={() => { setDraftMenu(false); setDiscard(true) }}>Buang draf</button>

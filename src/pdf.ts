@@ -53,7 +53,8 @@ function wrap(value: string, max: number, font: PDFFont, size: number) {
 }
 
 export async function documentFile(doc: Doc, state: State) {
-  if (!doc.snapshot || (doc.snapshot.templateVersion ?? 0) >= currentTemplateVersion) return composeEditionFive(doc, state)
+  const edition = doc.snapshot ? doc.snapshot.templateVersion ?? 0 : currentTemplateVersion
+  if (edition >= 5) return composeEditionFive(doc, state, edition)
   if (doc.snapshot && !doc.snapshot.templateVersion) {
     const legacy = await import('./pdf-legacy.ts')
     return legacy.documentFile(doc, state)

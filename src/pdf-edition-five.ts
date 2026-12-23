@@ -16,10 +16,14 @@ const colorFromHex = (hex: string) => {
   return rgb((c >> 16) / 255, ((c >> 8) & 255) / 255, (c & 255) / 255)
 }
 
-export async function composeEditionFive(doc: Doc, state: State) {
+export async function composeEditionFive(doc: Doc, state: State, edition = 5) {
   const pdf = await PDFDocument.create()
   const template = normalizeTemplate(doc.snapshot?.template ?? doc.template)
-  const design = templateStyle(template, 5)
+  const modern = edition >= 6
+  const technical = modern && template === 'presisi'
+  const register = modern && template === 'bingkai'
+  const statement = modern && template === 'kontras'
+  const design = templateStyle(template, edition)
   const ink = colorFromHex(design.ink)
   const muted = colorFromHex(design.muted)
   const accent = colorFromHex(design.accent)
@@ -34,11 +38,16 @@ export async function composeEditionFive(doc: Doc, state: State) {
   const issuer = money.profile
   const company = issuer.name || BUSINESS_NAME
   const hasRows = doc.kind === 'estimate' || doc.kind === 'invoice' || doc.kind === 'note'
-  const columns = { description: edge + 9, quantity: edge + 328, price: edge + 420, subtotal: rightEdge - 9 }
-  const rowLeading = 14
-  const rowGap = 11
+  const columns = { description: edge + (technical ? 32 : 9), quantity: edge + 328, price: edge + 420, subtotal: rightEdge - 9 }
+  const rowLeading = register ? 13 : modern ? 15 : 14
+  const rowGap = register ? 8 : 11
   const headerDepth = 26
   const fullTableDepth = height - edge - 31 - headerDepth - bottom
+  const labelSize = modern ? 9.5 : 8.5
+  const contactSize = modern ? 10.5 : 9.5
+  const itemSize = register ? 10.5 : modern ? 11 : 10.5
+  const detailSize = register ? 9.5 : modern ? 10 : 9.5
+  const quantitySize = modern ? labelSize : 9
   let page = pdf.addPage([width, height])
   let y = height - edge
   pdf.setTitle((doc.number || 'Draf') + ' · ' + doc.title)
@@ -68,6 +77,11 @@ export async function composeEditionFive(doc: Doc, state: State) {
     page.drawLine({ start: { x: start, y: at }, end: { x: end, y: at }, color, thickness: .72 })
   }
 
+  const settlement = doc.kind === 'invoice' || doc.kind === 'balance'
+  const receipt = doc.kind === 'receipt'
+  const amountLabel = settlement ? 'Sisa tagihan' : doc.kind === 'estimate' ? 'Total estimasi' : receipt ? 'Total diterima' : 'Total dibayar'
+  const amount = settlement ? money.remaining : receipt ? money.paid : money.total
+
   function newPage() {
     page = pdf.addPage([width, height])
     y = height - edge
@@ -89,8 +103,42 @@ export async function composeEditionFive(doc: Doc, state: State) {
     }
   }
 
-  // Each theme gives the document a different first-page masthead and hierarchy.
-  if (template === 'kontras') {
+  if (statement) {
+    page.drawRectangle({ x: edge, y: y - 84, width: contentWidth, height: 91, color: accent })
+    draw(company, edge + 16, y - 15, fit(company, 260, 11, bold), bold, white)
+    draw(title, edge + 16, y - 51, fit(title, 270, 29, bold), bold, white)
+    draw(reference, edge + 16, y - 70, 9, regular, white)
+    right(amountLabel, rightEdge - 16, y - 19, 9, bold, white)
+    right(rupiah(amount), rightEdge - 16, y - 44, 20, bold, white, 166)
+    if (doc.due) right((doc.kind === 'estimate' ? 'Berlaku sampai ' : 'Jatuh tempo ') + formatDate(doc.due), rightEdge - 16, y - 69, 9.5, regular, white)
+    y -= 111
+  } else if (technical) {
+    draw(company, edge, y, fit(company, 340, 12, bold), bold, accent)
+    line(y - 10, accent)
+    draw(title, edge, y - 43, fit(title, 345, 30, bold), bold)
+    right('Nomor dokumen', rightEdge, y - 25, 8.5, regular, muted)
+    right(reference, rightEdge, y - 42, 11.5, mono, accent)
+    y -= 69
+  } else if (register) {
+    page.drawRectangle({ x: edge, y: y - 61, width: contentWidth, height: 64, borderWidth: .8, borderColor: rule })
+    draw(company, edge + 12, y - 15, fit(company, 300, 11, bold), bold)
+    draw(title, edge + 12, y - 43, fit(title, 325, 22, bold), bold)
+    right(reference, rightEdge - 12, y - 39, 10, regular, muted)
+    y -= 87
+  } else if (modern && template === 'klasik') {
+    draw(company, edge, y - 3, fit(company, 330, 18, bold), bold, accent)
+    right(reference, rightEdge, y - 3, 10.5, regular, muted)
+    line(y - 16, accent)
+    line(y - 19)
+    draw(title, edge, y - 65, fit(title, contentWidth, 39, bold), bold)
+    y -= 92
+  } else if (modern) {
+    draw(company, edge, y - 10, fit(company, 245, 15, bold), bold, accent)
+    right(title, rightEdge - 3, y - 19, 32, bold, ink, 250)
+    right(reference, rightEdge, y - 38, 10, regular, muted)
+    line(y - 52, accent)
+    y -= 75
+  } else if (template === 'kontras') {
     page.drawRectangle({ x: edge, y: y - 59, width: contentWidth, height: 67, color: accent })
     draw(title, edge + 16, y - 28, fit(title, contentWidth - 158, 32, bold), bold, white)
     right(reference, rightEdge - 15, y - 25, 10, mono, white)
@@ -142,46 +190,50 @@ export async function composeEditionFive(doc: Doc, state: State) {
     money.reference && 'Ref. ' + money.reference].filter(Boolean) as string[]
   const groups = [
     { x: edge, max: customerX - edge - 16, label: 'Penerbit', values: contactLines },
-    { x: customerX, max: dateX - customerX - 14, label: 'Pelanggan', values: recipientLines },
+    { x: customerX, max: dateX - customerX - 14, label: modern && template === 'klasik' ? 'Kepada' : 'Pelanggan', values: recipientLines },
     { x: dateX, max: rightEdge - dateX, label: 'Tanggal dokumen', values: dates },
   ].map(group => ({
     ...group,
     lines: group.values.flatMap((value, index) => {
       const font = index === 0 ? bold : regular
-      return wrapPdfText(value, group.max, font, 9.5).map(text => ({ text, font, color: index === 0 ? ink : muted }))
+      return wrapPdfText(value, group.max, font, contactSize).map(text => ({ text, font, color: index === 0 ? ink : muted }))
     }),
   }))
   space(45)
-  for (const group of groups) draw(group.label, group.x, y, 8.5, regular, muted)
+  for (const group of groups) draw(group.label, group.x, y, labelSize, regular, muted)
   y -= 17
   for (let index = 0; index < Math.max(...groups.map(group => group.lines.length)); index++) {
     space(13)
     for (const group of groups) {
       const entry = group.lines[index]
-      if (entry) draw(entry.text, group.x, y, 9.5, entry.font, entry.color)
+      if (entry) draw(entry.text, group.x, y, contactSize, entry.font, entry.color)
     }
     y -= 13
   }
   y -= 14
   if (doc.title) {
     space(37)
-    flow('Pekerjaan', 8.5, regular, muted, 14)
-    flow(doc.title, 16, bold, ink, 21)
+    flow('Pekerjaan', labelSize, regular, muted, 14)
+    flow(doc.title, register ? 14 : modern && template === 'klasik' ? 18 : 16, bold, ink, 21)
     y -= 9
   }
 
   function tableHead() {
-    if (template === 'kontras' || template === 'bingkai') {
+    if (modern && template !== 'klasik') {
+      page.drawRectangle({ x: edge, y: y - 8, width: contentWidth, height: 25, color: wash })
+      line(y - 8, rule)
+    } else if (template === 'kontras' || template === 'bingkai') {
       page.drawRectangle({ x: edge, y: y - 8, width: contentWidth, height: 25, color: template === 'kontras' ? accent : wash })
     } else {
       line(y + 14, template === 'presisi' ? accent : rule)
       line(y - 8)
     }
-    const tableInk = template === 'kontras' ? white : muted
-    draw('Uraian pekerjaan atau barang', columns.description, y, 8.5, bold, tableInk)
-    right('Jumlah', columns.quantity, y, 8.5, bold, tableInk)
-    right('Harga satuan', columns.price, y, 8.5, bold, tableInk)
-    right('Subtotal', columns.subtotal, y, 8.5, bold, tableInk)
+    const tableInk = !modern && template === 'kontras' ? white : muted
+    if (technical) draw('No.', edge + 8, y, labelSize, bold, tableInk)
+    draw('Uraian pekerjaan atau barang', columns.description, y, labelSize, bold, tableInk)
+    right('Jumlah', columns.quantity, y, labelSize, bold, tableInk)
+    right('Harga satuan', columns.price, y, labelSize, bold, tableInk)
+    right('Subtotal', columns.subtotal, y, labelSize, bold, tableInk)
     y -= headerDepth
   }
 
@@ -191,20 +243,22 @@ export async function composeEditionFive(doc: Doc, state: State) {
       const quantityWidth = 59
       const descriptionWidth = columns.quantity - columns.description - quantityWidth - 12
       const description = [
-        ...wrapPdfText(item.label, descriptionWidth, bold, 10.5).map(text => ({ text, font: bold, color: ink, size: 10.5 })),
-        ...(item.detail ? wrapPdfText(item.detail, descriptionWidth, regular, 9.5).map(text => ({ text, font: regular, color: muted, size: 9.5 })) : []),
+        ...wrapPdfText(item.label, descriptionWidth, bold, itemSize).map(text => ({ text, font: bold, color: ink, size: itemSize })),
+        ...(item.detail ? wrapPdfText(item.detail, descriptionWidth, regular, detailSize).map(text => ({ text, font: regular, color: muted, size: detailSize })) : []),
       ]
-      const quantities = wrapPdfText(item.qty + ' ' + item.unit, quantityWidth, mono, 9)
+      const quantities = wrapPdfText(item.qty + ' ' + item.unit, quantityWidth, mono, quantitySize)
       const count = Math.max(description.length, quantities.length, 1)
       // A short row stays together. A row taller than one page can continue below a new header.
       const rowHeight = count * rowLeading + rowGap
       const room = y - bottom - (needsHeader ? headerDepth : 0)
-      // Keep rows intact when they fit on a fresh sheet. Split taller rows below a repeated heading.
-      if (room < (rowHeight <= fullTableDepth ? rowHeight : rowLeading * 2)) {
+      const keepTogether = modern ? 175 : fullTableDepth
+      // Long descriptions can use the current sheet, with enough space to introduce the item.
+      if (room < (rowHeight <= keepTogether ? rowHeight : rowLeading * (modern ? 3 : 2))) {
         newPage()
         needsHeader = true
       }
       if (needsHeader) { tableHead(); needsHeader = false }
+      if (technical) draw(String(row + 1).padStart(2, '0'), edge + 8, y, 9, mono, muted)
       for (let index = 0; index < count; index++) {
         if (y - rowLeading < bottom) {
           newPage()
@@ -219,10 +273,10 @@ export async function composeEditionFive(doc: Doc, state: State) {
         }
         const entry = description[index]
         if (entry) draw(entry.text, columns.description, y, entry.size, entry.font, entry.color)
-        if (quantities[index]) right(quantities[index], columns.quantity, y, 9, mono, muted)
+        if (quantities[index]) right(quantities[index], columns.quantity, y, quantitySize, mono, muted)
         if (index === 0) {
-          right(rupiah(item.price), columns.price, y, 9.3, regular, ink, columns.price - columns.quantity - 9)
-          right(rupiah(lineTotal(item)), columns.subtotal, y, 9.5, bold, ink, columns.subtotal - columns.price - 9)
+          right(rupiah(item.price), columns.price, y, modern ? 10 : 9.3, regular, ink, columns.price - columns.quantity - 9)
+          right(rupiah(lineTotal(item)), columns.subtotal, y, modern ? 10.5 : 9.5, bold, ink, columns.subtotal - columns.price - 9)
         }
         y -= rowLeading
       }
@@ -232,12 +286,8 @@ export async function composeEditionFive(doc: Doc, state: State) {
     }
   }
 
-  const settlement = doc.kind === 'invoice' || doc.kind === 'balance'
-  const receipt = doc.kind === 'receipt'
-  const amountLabel = settlement ? 'Sisa tagihan' : doc.kind === 'estimate' ? 'Total estimasi' : receipt ? 'Total diterima' : 'Total dibayar'
-  const amount = settlement ? money.remaining : doc.kind === 'receipt' ? money.paid : money.total
   space(settlement ? 90 : receipt ? 72 : 46)
-  const amountX = rightEdge - 228
+  const amountX = rightEdge - (statement || register ? 246 : 228)
   if (settlement || receipt) {
     draw('Nilai transaksi', amountX + 12, y, 9.5, regular, muted); right(rupiah(money.total), rightEdge - 11, y, 10)
     if (settlement) {
@@ -246,9 +296,15 @@ export async function composeEditionFive(doc: Doc, state: State) {
     }
     y -= settlement ? 47 : 29
   }
-  page.drawRectangle({ x: amountX, y: y - 14, width: 228, height: 34, color: template === 'kontras' ? accent : wash })
-  draw(amountLabel, amountX + 12, y, 10, bold, template === 'kontras' ? white : accent)
-  right(rupiah(amount), rightEdge - 11, y, 13, bold, template === 'kontras' ? white : ink)
+  const inverse = !modern && template === 'kontras'
+  if (modern && (template === 'standar' || template === 'klasik' || register)) {
+    line(y + 18, accent, amountX)
+    if (register) line(y - 13, accent, amountX)
+  } else {
+    page.drawRectangle({ x: amountX, y: y - 14, width: rightEdge - amountX, height: 34, color: inverse ? accent : wash })
+  }
+  draw(amountLabel, amountX + 12, y, 10, bold, inverse ? white : accent)
+  right(rupiah(amount), rightEdge - 11, y, modern ? 15 : 13, bold, inverse ? white : ink, 143)
   y -= 35
 
   function note(label: string, value: string) {
