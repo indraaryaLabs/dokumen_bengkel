@@ -15,8 +15,8 @@ export function Brand({ name = BUSINESS_NAME, inverse = false }: { name?: string
     <span className="brand-name">{name}</span>
   </span>
 }
-export function Dialog({ title, children, onClose, className = '', dismissible = true }: {
-  title: string; children: ReactNode; onClose: () => void; className?: string; dismissible?: boolean
+export function Dialog({ title, children, onClose, className = '', dismissible = true, fitKeyboard = false }: {
+  title: string; children: ReactNode | ((dismiss: () => void) => ReactNode); onClose: () => void; className?: string; dismissible?: boolean; fitKeyboard?: boolean
 }) {
   const node = useRef<HTMLDialogElement | null>(null)
   const timer = useRef<number | undefined>(undefined)
@@ -27,6 +27,22 @@ export function Dialog({ title, children, onClose, className = '', dismissible =
     dialog?.showModal()
     return () => { window.clearTimeout(timer.current); dialog?.close() }
   }, [])
+  useEffect(() => {
+    const dialog = node.current
+    const viewport = window.visualViewport
+    if (!fitKeyboard || !dialog || !viewport) return
+    function fit() {
+      if (!viewport || !dialog) return
+      const inset = Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop)
+      const keyboard = Math.abs(viewport.scale - 1) < .02 && inset > 90
+      dialog.toggleAttribute('data-keyboard', keyboard)
+      dialog.style.setProperty('--sheet-keyboard-inset', keyboard ? `${inset}px` : '0px')
+    }
+    fit()
+    viewport.addEventListener('resize', fit)
+    viewport.addEventListener('scroll', fit)
+    return () => { viewport.removeEventListener('resize', fit); viewport.removeEventListener('scroll', fit) }
+  }, [fitKeyboard])
   function dismiss() {
     if (leaving || !dismissible) return
     if (!motionAllowed()) { onClose(); return }
@@ -48,7 +64,7 @@ export function Dialog({ title, children, onClose, className = '', dismissible =
       }} onPointerCancel={() => { dragStart.current = null }}><span /></button>}
     <div className="dialog-inner">
       <div className="dialog-head"><h2>{title}</h2>{dismissible && <button type="button" aria-label="Tutup" className="icon-btn" onClick={dismiss}><X size={20} /></button>}</div>
-      {children}
+      {typeof children === 'function' ? children(dismiss) : children}
     </div>
   </dialog>
 }

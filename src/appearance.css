@@ -78,8 +78,17 @@
 .pin-screen .lock-form { margin-top:16px; gap:10px; }
 .pin-screen .lock-form > .muted { margin-top:0; }
 .pin-screen .lock-form input { min-height:46px; padding-inline:16px; font-size:max(16px,1rem); }
-.pin-screen .lock-form .pin-entry { font-size:max(16px,1.19rem); text-align:center; letter-spacing:.4em; padding-left:calc(16px + .4em); }
-.pin-screen .lock-form .lock-submit { min-height:46px; padding-inline:16px; }
+.pin-screen .lock-card { container-type:inline-size; }
+.pin-screen .lock-form .pin-input { min-width:0; width:min(100%,170px); }
+.pin-screen .lock-form .pin-entry { min-height:48px; font-size:1.13rem; text-align:center; letter-spacing:.24em; padding-inline:8px; padding-inline-start:calc(8px + .24em); }
+.pin-screen .lock-form .lock-submit { width:max-content; max-width:100%; min-height:48px; justify-content:center; padding-inline:17px; margin-top:0; }
+.pin-screen [data-pin-login] .lock-submit { min-width:min(100%,100px); padding-inline:9px; }
+@container (min-width:232px) {
+  .pin-screen [data-pin-login] { grid-template-columns:minmax(0,1fr) 100px; column-gap:9px; align-items:end; }
+  .pin-screen [data-pin-login] .pin-input { grid-column:1; grid-row:1; }
+  .pin-screen [data-pin-login] .lock-submit { grid-column:2; grid-row:1; }
+  .pin-screen [data-pin-login] :is(.error,.pin-actions) { grid-column:1/-1; }
+}
 .pin-actions { display:flex; justify-content:space-between; flex-wrap:wrap; margin-block:-3px; gap:5px; }
 .pin-screen .pin-actions .text-button { min-height:44px; padding-inline:1px; }
 .lock-identity {

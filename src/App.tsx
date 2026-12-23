@@ -287,17 +287,17 @@ function LockScreen({ starting, setup, awaitingOwner, legacyPinAllowed, loginUrl
         <><p className="muted">{location.search.includes('login=expired') ? 'Sesi login telah kedaluwarsa. Coba masuk kembali.' : 'Gunakan akun ChatGPT pemilik ruang kerja ini.'}</p><a className="button primary" href={loginUrl === '/api/auth-start' ? loginUrl : nativeSignIn} target="_top">Masuk dengan ChatGPT <ArrowRight size={16} /></a></> :
         startError ? <><ErrorText error={startError} /><button className="button primary" onClick={reload}>Coba lagi</button></> :
         awaitingOwner ? <div className="lock-form"><p className="muted">Buka browser laptop yang menyimpan dokumen Anda untuk menautkan arsip ke akun utama.</p><button type="button" className="button secondary" onClick={reload}>Periksa lagi</button></div> :
-        <form className="lock-form" onSubmit={submit}>
+        <form className="lock-form" data-pin-login={!needsConfirmation || undefined} onSubmit={submit}>
           {recovering && <label>Kode pemulihan<input value={recovery} required maxLength={38} autoComplete="off" spellCheck={false} onChange={event => setRecovery(event.target.value)} /></label>}
-          <label>{recovering ? 'PIN baru (6 digit)' : useLegacyPin ? 'PIN lama' : 'PIN akses (6 digit)'}<input className="pin-entry" type={pinType} inputMode="numeric" enterKeyHint={needsConfirmation ? 'next' : 'go'}
+          <label className="pin-input">{recovering ? 'PIN baru (6 digit)' : useLegacyPin ? 'PIN lama' : 'PIN akses (6 digit)'}<input className="pin-entry" type={pinType} inputMode="numeric" enterKeyHint={needsConfirmation ? 'next' : 'go'}
             autoComplete="off" pattern={pinPattern} minLength={6} maxLength={pinLimit} placeholder="••••••" required value={pin}
             onChange={event => setPin(event.target.value.replace(/[^0-9]/g, '').slice(0, pinLimit))}
             onKeyDown={event => { if (needsConfirmation && event.key === 'Enter') { event.preventDefault(); confirmField.current?.focus() } }} /></label>
-          {needsConfirmation && <label>Ulangi PIN<input className="pin-entry" ref={confirmField} type={pinType} inputMode="numeric" enterKeyHint="done"
+          {needsConfirmation && <label className="pin-input">Ulangi PIN<input className="pin-entry" ref={confirmField} type={pinType} inputMode="numeric" enterKeyHint="done"
             autoComplete="off" pattern="[0-9]{6}" minLength={6} maxLength={6} placeholder="••••••" required value={confirm}
             onChange={event => setConfirm(event.target.value.replace(/[^0-9]/g, '').slice(0, 6))} /></label>}
           <ErrorText error={error} />
-          <button className="button primary lock-submit" disabled={busy}>{busy ? 'Memeriksa…' : needsConfirmation ? 'Simpan PIN' : 'Masuk'}<ArrowRight size={16} aria-hidden="true" /></button>
+          <button className="button primary lock-submit" disabled={busy}>{busy ? 'Memeriksa…' : needsConfirmation ? 'Simpan PIN' : 'Masuk'}{needsConfirmation && <ArrowRight size={16} aria-hidden="true" />}</button>
           {!setup && <div className="pin-actions">
             <button type="button" className="text-button PIN-reset" disabled={busy} onClick={() => showRecovery(!recovering)}>{recovering ? 'Kembali ke PIN' : 'Lupa PIN?'}</button>
             {legacyPinAllowed && !recovering && <button type="button" className="text-button" disabled={busy}
