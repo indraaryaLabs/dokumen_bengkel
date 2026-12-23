@@ -255,7 +255,7 @@ function LockScreen({ starting, setup, portfolio, loginUrl, startError, unlock, 
         <><p className="muted">{location.search.includes('login=expired') ? 'Sesi login telah kedaluwarsa. Coba masuk kembali.' : 'Gunakan akun ChatGPT pemilik ruang kerja ini.'}</p><a className="button primary" href={loginUrl === '/api/auth-start' ? loginUrl : nativeSignIn} target="_top">Masuk dengan ChatGPT <ArrowRight size={16} /></a></> :
         startError ? <><ErrorText error={startError} /><button className="button primary" onClick={reload}>Coba lagi</button></> :
         <form className="lock-form" onSubmit={submit}>
-          {needsConfirmation && <p className="muted">{recovering ? 'Masukkan kode pemulihan untuk membuat PIN baru.' : portfolio ? 'Buat PIN 6–10 digit untuk ruang contoh di browser ini.' : 'Pilih 6–10 digit untuk mengunci ruang kerja ini.'}</p>}
+          {needsConfirmation && <p className="muted">{recovering ? 'Masukkan kode pemulihan untuk membuat PIN baru.' : portfolio ? 'Buat PIN 6–10 digit untuk ruang kerja di browser ini.' : 'Pilih 6–10 digit untuk mengunci ruang kerja ini.'}</p>}
           {recovering && <label>Kode pemulihan<input value={recovery} required maxLength={38} autoComplete="off" spellCheck={false} onChange={event => setRecovery(event.target.value)} /></label>}
           <label>{recovering ? 'PIN baru' : 'PIN akses'}<input className="pin-entry" type={pinType} inputMode="numeric" enterKeyHint={needsConfirmation ? 'next' : 'go'}
             autoComplete="off" pattern="[0-9]*" minLength={6} maxLength={10} placeholder="••••••" required value={pin}

@@ -6,14 +6,17 @@ import { Dialog, ErrorText } from './ui'
 
 export function ArchiveExport({ state, onClose }: { state: State; onClose: () => void }) {
   const [csv, setCsv] = useState('')
+  const [csvLocal, setCsvLocal] = useState('')
   const [excel, setExcel] = useState('')
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
     const csvUrl = URL.createObjectURL(new Blob([archiveCsv(state)], { type: 'text/csv;charset=utf-8' }))
+    const localUrl = URL.createObjectURL(new Blob([archiveCsv(state, ';')], { type: 'text/csv;charset=utf-8' }))
     setCsv(csvUrl)
-    return () => { window.setTimeout(() => URL.revokeObjectURL(csvUrl), 30_000) }
+    setCsvLocal(localUrl)
+    return () => { window.setTimeout(() => { URL.revokeObjectURL(csvUrl); URL.revokeObjectURL(localUrl) }, 30_000) }
   }, [state])
 
   useEffect(() => {
@@ -34,13 +37,13 @@ export function ArchiveExport({ state, onClose }: { state: State; onClose: () =>
   }, [state, attempt])
 
   return <Dialog title="Ekspor arsip dokumen" onClose={onClose}>
-    <p className="muted">Excel menyertakan tabel dengan filter, kolom tanggal, dan nominal Rupiah. CSV tersedia untuk impor data.</p>
     <ErrorText error={error} />
-    <div className="dialog-actions">
-      {csv && <a className="button secondary" href={csv} download="arsip-bengkel-las-bubut-ilham.csv"><Download size={16} /> Unduh CSV</a>}
-      {excel ? <a className="button primary" href={excel} download="arsip-bengkel-las-bubut-ilham.xlsx"><Download size={16} /> Unduh Excel</a>
-        : error ? <button className="button primary" onClick={() => setAttempt(value => value + 1)}>Coba lagi</button>
+    <div className="choices">
+      {excel ? <a className="choice" href={excel} download="arsip-bengkel-las-bubut-ilham.xlsx"><Download size={17} /><span><strong>Excel</strong><small>Ringkasan dan tabel siap difilter atau dicetak.</small></span></a>
+        : error ? <button className="choice" onClick={() => setAttempt(value => value + 1)}>Coba siapkan Excel lagi</button>
           : <span className="export-preparing" role="status">Menyiapkan Excel…</span>}
+      {csv && <a className="choice" href={csv} download="arsip-bengkel-las-bubut-ilham.csv"><Download size={17} /><span><strong>CSV standar</strong><small>Pemisah koma. Untuk impor ke spreadsheet atau aplikasi lain.</small></span></a>}
+      {csvLocal && <a className="choice" href={csvLocal} download="arsip-bengkel-las-bubut-ilham-titik-koma.csv"><Download size={17} /><span><strong>CSV titik koma</strong><small>Untuk Excel dengan pemisah regional titik koma.</small></span></a>}
     </div>
   </Dialog>
 }

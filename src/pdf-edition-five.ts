@@ -1,7 +1,7 @@
 import { PDFDocument, StandardFonts, rgb, type PDFFont } from 'pdf-lib'
 import { BUSINESS_NAME } from './branding.ts'
 import { normalizeTemplate, templateStyle } from './document-templates.ts'
-import { balances, formatDate, lineTotal, paperTitle, rupiah, workshopMark, type Doc, type State } from './model.ts'
+import { balances, documentBank, formatDate, lineTotal, paperTitle, rupiah, workshopMark, type Doc, type State } from './model.ts'
 import { pdfText, wrapPdfText } from './pdf-text.ts'
 
 const width = 595.28
@@ -340,13 +340,16 @@ export async function composeEditionFive(doc: Doc, state: State, edition = 5) {
   if (doc.kind === 'receipt' && money.history.length) {
     note('Riwayat pembayaran', money.history.map(entry => [formatDate(entry.date), entry.amount < 0 ? 'Koreksi' : entry.method, rupiah(entry.amount)].join('  ·  ')).join('\n'))
   }
-  if (settlement && money.remaining && issuer.account) note('Rekening pembayaran', [issuer.bank, issuer.account, issuer.accountName].filter(Boolean).join('  ·  '))
+  const bank = documentBank(doc, money)
+  if (bank) note(bank.title, bank.holder ? bank.account + '\na.n. ' + bank.holder : bank.account)
   note('Catatan', doc.description)
 
   if (refined && doc.signoff) {
     const signature = doc.signoff
     const signerWidth = artwork ? 218 : 148
-    const signerX = rightEdge - signerWidth
+    const signoffRight = rightEdge - (signature.counterparty ? 16 : 44)
+    const signerX = signoffRight - signerWidth
+    const signatureRuleWidth = 112
     const names = [{ name: signature.issuer || company, x: signerX }]
     if (signature.counterparty) names.push({ name: signature.recipient || doc.customer.name, x: edge })
     const signatures = names.map(({ name, x }) => ({ lines: wrapPdfText(name, signerWidth, bold, 10), x }))
@@ -367,7 +370,7 @@ export async function composeEditionFive(doc: Doc, state: State, edition = 5) {
       const signatureX = signerX + (signature.meterai ? meteraiWidth + 8 : 0)
       if (inkMark) {
         const image = await pdf.embedPng(inkMark.data)
-        const available = Math.min(125, rightEdge - signatureX - stampWidth - (stamp ? 8 : 0))
+        const available = Math.min(125, signoffRight - signatureX - stampWidth - (stamp ? 8 : 0))
         const fit = Math.min(available / image.width, 43 / image.height)
         page.drawImage(image, {
           x: signatureX + (available - image.width * fit) / 2, y: y - 68 + (43 - image.height * fit) / 2,
@@ -378,13 +381,13 @@ export async function composeEditionFive(doc: Doc, state: State, edition = 5) {
         const image = await pdf.embedPng(stamp.data)
         const fit = Math.min(stampWidth / image.width, 51 / image.height)
         page.drawImage(image, {
-          x: rightEdge - stampWidth + (stampWidth - image.width * fit) / 2, y: y - 70 + (51 - image.height * fit) / 2,
+          x: signoffRight - stampWidth + (stampWidth - image.width * fit) / 2, y: y - 70 + (51 - image.height * fit) / 2,
           width: image.width * fit, height: image.height * fit,
         })
       }
     }
-    line(y - 72, rule, signerX, rightEdge)
-    if (signature.counterparty) line(y - 72, rule, edge, edge + signerWidth)
+    line(y - 72, rule, signerX, signerX + signatureRuleWidth)
+    if (signature.counterparty) line(y - 72, rule, edge, edge + signatureRuleWidth)
     for (const { lines: nameLines, x } of signatures) {
       nameLines.forEach((part, index) => draw(part, x, y - 88 - index * 13, 10, bold))
     }

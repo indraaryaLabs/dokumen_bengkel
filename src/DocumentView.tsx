@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
-import { Archive, ArchiveRestore, ArrowLeft, Check, Copy, Download, Ellipsis, FilePenLine, FilePlus2, Link2, MessageCircle, Share2, Trash2, Wallet } from 'lucide-react'
-import { activeInvoice, balances, canRemoveIssued, currentPaid, formatDate, ledgerEntries, normalizedPhone, paperTemplate, paperTitle, paymentMethods, rupiah, today, type Doc, type Method, type State } from './model'
+import { Archive, ArchiveRestore, ArrowLeft, Landmark, Check, Copy, Download, Ellipsis, FilePenLine, FilePlus2, Link2, MessageCircle, Share2, Trash2, Wallet } from 'lucide-react'
+import { activeInvoice, balances, canRemoveIssued, currentPaid, formatDate, ledgerEntries, normalizedPhone, paperTemplate, paperTitle, paymentMethods, removableExample, rupiah, today, type Doc, type Method, type State } from './model'
 import { Dialog, ErrorText, KindIcon, Status } from './ui'
 import { ChoiceField, DateField } from './Fields'
 import { templateStyle } from './document-templates'
@@ -18,12 +18,15 @@ export function DocumentView({ doc, state, commit, onBack, onDuplicate, onRevise
   const [shareDialog, setShareDialog] = useState(false)
   const [options, setOptions] = useState(false)
   const [exporting, setExporting] = useState(false)
-  const [archiveDialog, setArchiveDialog] = useState<'archive' | 'delete' | null>(null)
+  const [archiveDialog, setArchiveDialog] = useState<'archive' | 'delete' | 'example' | 'bank' | null>(null)
   const [payment, setPayment] = useState(false)
   const [reverse, setReverse] = useState('')
   const [reason, setReason] = useState('')
   const [failure, setFailure] = useState('')
   const [busy, setBusy] = useState(false)
+  const canAttachBank = Boolean(doc.snapshot && !doc.snapshot.profile.account && state.profile.account)
+  const isExample = Boolean(removableExample(doc, state))
+  const isDeleting = archiveDialog === 'delete' || archiveDialog === 'example'
   const invoice = activeInvoice(state, doc.ledger)
   const unpaid = balances(invoice ?? doc, state).remaining
   const paid = currentPaid(state, doc.ledger)
@@ -74,10 +77,12 @@ export function DocumentView({ doc, state, commit, onBack, onDuplicate, onRevise
   async function updateArchive() {
     setBusy(true); setFailure('')
     try {
-      await commit({ type: archiveDialog === 'delete' ? 'delete' : doc.archivedAt ? 'restore' : 'archive', id: doc.id, expected: doc.version })
+      const action = archiveDialog === 'bank' ? 'attach-bank' : archiveDialog === 'example' ? 'remove-example' :
+        archiveDialog === 'delete' ? 'delete' : doc.archivedAt ? 'restore' : 'archive'
+      await commit({ type: action, id: doc.id, expected: doc.version })
       setArchiveDialog(null)
-      if (archiveDialog === 'delete') onDeleted()
-      else onNotice(doc.archivedAt ? 'Dokumen dikembalikan ke daftar.' : 'Dokumen dipindahkan ke Diarsipkan.')
+      if (isDeleting) onDeleted()
+      else onNotice(action === 'attach-bank' ? 'Rekening ditambahkan ke dokumen.' : doc.archivedAt ? 'Dokumen dikembalikan ke daftar.' : 'Dokumen dipindahkan ke Diarsipkan.')
     } catch (caught) { setFailure((caught as Error).message) }
     finally { setBusy(false) }
   }
@@ -133,16 +138,24 @@ export function DocumentView({ doc, state, commit, onBack, onDuplicate, onRevise
       <button className="choice" onClick={() => { setOptions(false); setFailure(''); setArchiveDialog('archive') }}>
         {doc.archivedAt ? <ArchiveRestore size={18} /> : <Archive size={18} />} <strong>{doc.archivedAt ? 'Kembalikan ke daftar' : 'Arsipkan dokumen'}</strong>
       </button>
+      {canAttachBank && <button className="choice" onClick={() => { setOptions(false); setFailure(''); setArchiveDialog('bank') }}>
+        <Landmark size={18} /><strong>Tambahkan rekening</strong>
+      </button>}
+      {isExample && <button className="choice" onClick={() => { setOptions(false); setFailure(''); setArchiveDialog('example') }}>
+        <Trash2 size={18} /><strong>Hapus data contoh</strong>
+      </button>}
       {canRemoveIssued(doc, state) && <button className="choice" onClick={() => { setOptions(false); setFailure(''); setArchiveDialog('delete') }}>
         <Trash2 size={18} /><strong>Hapus permanen</strong>
       </button>}
     </div></Dialog>}
-    {archiveDialog && <Dialog title={archiveDialog === 'delete' ? 'Hapus dokumen permanen?' : doc.archivedAt ? 'Kembalikan dokumen?' : 'Arsipkan dokumen?'} onClose={() => setArchiveDialog(null)} dismissible={!busy}>
-      <p className="muted">{archiveDialog === 'delete' ? 'Dokumen ' + doc.number + ' akan dihapus permanen. Nomor dokumen yang sudah terbit tetap tercatat dalam urutan penomoran.' : doc.archivedAt ? 'Dokumen akan kembali ke daftar utama.' : 'Dokumen akan dipindahkan ke tab Diarsipkan. Pembayaran dan tautan dengan dokumen lain tetap tercatat.'}</p>
+    {archiveDialog && <Dialog title={archiveDialog === 'bank' ? 'Tambahkan rekening?' : archiveDialog === 'example' ? 'Hapus data contoh?' : archiveDialog === 'delete' ? 'Hapus dokumen permanen?' : doc.archivedAt ? 'Kembalikan dokumen?' : 'Arsipkan dokumen?'} onClose={() => setArchiveDialog(null)} dismissible={!busy}>
+      <p className="muted">{archiveDialog === 'bank' ? 'Rekening dari Pengaturan akan disalin ke dokumen ini.' :
+        archiveDialog === 'example' ? 'Invoice contoh dan uang muka contohnya akan dihapus dari ruang kerja.' : archiveDialog === 'delete' ? 'Dokumen ' + doc.number + ' akan dihapus permanen. Nomor dokumen yang sudah terbit tetap tercatat dalam urutan penomoran.' : doc.archivedAt ? 'Dokumen akan kembali ke daftar utama.' : 'Dokumen akan dipindahkan ke tab Diarsipkan. Pembayaran dan tautan dengan dokumen lain tetap tercatat.'}</p>
+      {archiveDialog === 'bank' && <p className="ref">{[state.profile.bank, state.profile.account, state.profile.accountName].filter(Boolean).join(' · ')}</p>}
       <ErrorText error={failure} />
       <div className="dialog-actions"><button className="button secondary" disabled={busy} onClick={() => setArchiveDialog(null)}>Batal</button>
-        <button className={'button ' + (archiveDialog === 'delete' ? 'danger' : 'primary')} disabled={busy} onClick={() => void updateArchive()}>
-          {busy ? 'Menyimpan…' : archiveDialog === 'delete' ? 'Hapus permanen' : doc.archivedAt ? 'Kembalikan' : 'Arsipkan'}
+        <button className={'button ' + (isDeleting ? 'danger' : 'primary')} disabled={busy} onClick={() => void updateArchive()}>
+          {busy ? 'Menyimpan…' : archiveDialog === 'bank' ? 'Tambahkan rekening' : isDeleting ? 'Hapus permanen' : doc.archivedAt ? 'Kembalikan' : 'Arsipkan'}
         </button></div>
     </Dialog>}
     {exporting && file && <ExportDialog source={file} onClose={() => setExporting(false)} />}

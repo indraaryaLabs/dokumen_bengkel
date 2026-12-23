@@ -6,10 +6,12 @@ Aplikasi dokumen untuk bengkel las, bubut, fabrikasi, dan perawatan mesin. Dari 
 
 ## Dokumen dan pembayaran
 
-- Draf terbuka kembali dari daftar dan tersimpan otomatis saat diedit. Dokumen terbit dapat direvisi atau diarsipkan. Dokumen tanpa pembayaran atau tautan transaksi bisa dihapus permanen setelah diarsipkan.
+- Draf terbuka kembali dari daftar dan tersimpan otomatis saat diedit. Dokumen terbit dapat direvisi atau diarsipkan. Dokumen tanpa pembayaran atau tautan transaksi bisa dihapus permanen setelah diarsipkan. Invoice bawaan dari versi lama punya aksi Hapus data contoh jika transaksi contohnya masih utuh.
 - Pilih template dan lihat perubahan pada pratinjau A4. Surat Resmi dipilih secara default. Tanda tangan, stempel, dan ruang meterai dapat diatur per dokumen.
 - Invoice dicatat lunas saat diterbitkan secara default. Matikan opsi ini untuk menerima DP atau menagih sisa pembayaran. Nota dicatat lunas saat diterbitkan.
-- Unduh PDF A4, PNG, atau JPG dari dokumen terbit. Arsip bisa diekspor ke Excel atau CSV. Cadangan data JSON tersedia di Pengaturan.
+- Unduh PDF A4, PNG, atau JPG dari dokumen terbit. Excel menyediakan ringkasan dan tabel berfilter. CSV tersedia dengan pemisah koma atau titik koma. Cadangan data JSON tersedia di Pengaturan.
+
+Simpan rekening di Pengaturan. Untuk dokumen lama yang kolom rekeningnya kosong, gunakan Aksi lainnya → Tambahkan rekening sebelum mengunduh ulang.
 
 ## Penyimpanan produksi
 

@@ -40,7 +40,7 @@ export type State = { revision: number; profile: Profile; docs: Doc[]; entries: 
 export type Action =
   | { type: 'save'; doc: Doc; expected: number }
   | { type: 'issue'; doc: Doc; expected: number }
-  | { type: 'discard' | 'delete'; id: string; expected: number }
+  | { type: 'discard' | 'delete' | 'remove-example' | 'attach-bank'; id: string; expected: number }
   | { type: 'archive' | 'restore'; id: string; expected: number }
   | { type: 'payment'; docId: string; amount: number; method: Method; date: string; note: string }
   | { type: 'reverse'; entryId: string; reason: string }
@@ -124,6 +124,16 @@ export function balances(doc: Doc, state: State, frozen = false): Snapshot {
   }
   const { marks: _workspaceMarks, ...issuer } = state.profile
   return { total, paid, remaining: Math.max(0, total - paid), history, profile: { ...issuer, name: BUSINESS_NAME }, reference: source?.number || doc.reference }
+}
+
+export function documentBank(doc: Doc, { profile, remaining }: Snapshot) {
+  if (!profile.account) return null
+  const payable = (doc.kind === 'invoice' || doc.kind === 'balance') && remaining > 0
+  return {
+    title: payable ? 'Rekening pembayaran' : 'Rekening bengkel',
+    account: [profile.bank, profile.account].filter(Boolean).join(' · '),
+    holder: profile.accountName,
+  }
 }
 
 export function sameSettlement(previous: Snapshot | null, current: Snapshot) {
@@ -265,6 +275,22 @@ export function validateIssue(doc: Doc, state: State) {
   }
 }
 
+export function removableExample(doc: Doc, state: State) {
+  const item = doc.lines[0]
+  if (doc.kind !== 'invoice' || !/^INV-20\d{2}-0001$/.test(doc.number) ||
+      doc.description !== 'Data contoh portofolio.' || doc.title !== 'Fabrikasi dudukan pompa' ||
+      doc.customer.name !== 'PT Contoh Teknik' || doc.ledger !== doc.id ||
+      doc.source || doc.revises || doc.supersededBy || !doc.issuedAt || doc.lines.length !== 1 ||
+      item.label !== 'Dudukan baja 8 mm' || item.detail !== 'Potong, las, dan periksa kelurusan.' ||
+      item.qty !== '2' || item.unit !== 'set' || item.price !== 425_000 ||
+      doc.snapshot?.total !== 850_000 || doc.snapshot.paid !== 0 ||
+      state.docs.some(other => other.id !== doc.id && (other.ledger === doc.ledger || other.source === doc.id || other.revises === doc.id))) return null
+  const entries = ledgerEntries(state, doc.ledger)
+  const payment = entries[0]
+  return entries.length === 1 && payment.note === 'Contoh uang muka' && payment.date === doc.date &&
+    payment.method === 'Transfer' && payment.amount === 300_000 && !payment.reverses ? payment : null
+}
+
 export function canRemoveIssued(doc: Doc, state: State) {
   return Boolean(doc.issuedAt && doc.archivedAt) && !state.entries.some(entry => entry.ledger === doc.ledger)
     && !state.docs.some(item => item.id !== doc.id && (item.ledger === doc.ledger || item.source === doc.id || item.revises === doc.id))
@@ -315,6 +341,21 @@ export function apply(state: State, action: Action, operation: string, stamp = n
   } else if (action.type === 'discard') {
     const doc = getDoc(state, action.id)
     must(doc && !doc.issuedAt && doc.version === action.expected, 'Draf telah berubah atau sudah diterbitkan.')
+    next.docs = next.docs.filter(item => item.id !== doc.id)
+  } else if (action.type === 'attach-bank') {
+    const doc = getDoc(state, action.id)
+    must(doc?.issuedAt && doc.snapshot && doc.version === action.expected, 'Dokumen telah berubah. Muat ulang sebelum melanjutkan.')
+    must(!doc.snapshot.profile.account, 'Dokumen sudah memuat rekening. Buat revisi untuk menggantinya.')
+    const { bank, account, accountName } = state.profile
+    must(account, 'Simpan nomor rekening di Pengaturan terlebih dahulu.')
+    const snapshot = { ...doc.snapshot, profile: { ...doc.snapshot.profile, bank, account, accountName } }
+    next.docs = next.docs.map(item => item.id === doc.id ? { ...doc, snapshot, version: doc.version + 1, updatedAt: stamp } : item)
+  } else if (action.type === 'remove-example') {
+    const doc = getDoc(state, action.id)
+    must(doc && doc.version === action.expected, 'Dokumen telah berubah. Muat ulang sebelum melanjutkan.')
+    const payment = removableExample(doc, state)
+    must(payment, 'Dokumen contoh sudah memiliki perubahan transaksi. Gunakan opsi arsip.')
+    next.entries = next.entries.filter(entry => entry.id !== payment.id)
     next.docs = next.docs.filter(item => item.id !== doc.id)
   } else if (action.type === 'delete') {
     const doc = getDoc(state, action.id)

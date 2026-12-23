@@ -1,7 +1,7 @@
 import type { CSSProperties } from 'react'
 import { BUSINESS_NAME } from './branding'
 import { currentTemplateVersion, templateStyle, type DocumentTemplate } from './document-templates'
-import { balances, formatDate, lineTotal, paperTemplate, paperTitle, rupiah, workshopMark, type Doc, type State } from './model'
+import { balances, documentBank, formatDate, lineTotal, paperTemplate, paperTitle, rupiah, workshopMark, type Doc, type State } from './model'
 
 function paperColors(id: DocumentTemplate, edition: number): CSSProperties {
   const { ink, muted, accent, rule, fill } = templateStyle(id, edition)
@@ -15,7 +15,7 @@ export function DocumentPaper({ doc, state }: { doc: Doc; state: State }) {
   const receipt = template && doc.kind === 'receipt'
   const isSettlement = doc.kind === 'balance' || doc.kind === 'receipt'
   const showBalance = doc.kind === 'invoice' || isSettlement
-  const showBank = (doc.kind === 'invoice' || doc.kind === 'balance') && money.remaining > 0 && p.account
+  const bank = documentBank(doc, money)
   const edition = doc.issuedAt ? doc.snapshot?.templateVersion ?? 0 : currentTemplateVersion
   const composed = edition >= 5
   const settled = edition >= 7 && showBalance && !receipt && money.total > 0 && money.remaining === 0
@@ -48,7 +48,7 @@ export function DocumentPaper({ doc, state }: { doc: Doc; state: State }) {
     {doc.kind === 'note' && <div className="paper-history"><strong>Metode pembayaran</strong><small>{doc.method}</small></div>}
     {doc.kind === 'receipt' && (!money.history.length ? <div className="paper-history"><strong>Metode pembayaran</strong><small>{doc.method}</small></div> :
       <div className="paper-history"><strong>Riwayat pembayaran</strong>{money.history.map(entry => <small key={entry.id}>{formatDate(entry.date)} · {entry.amount < 0 ? 'Koreksi' : entry.method} · {rupiah(entry.amount)}</small>)}</div>)}
-    {showBank && <div className="paper-history"><strong>Rekening pembayaran</strong><small>{[p.bank, p.account, p.accountName].filter(Boolean).join(' · ')}</small></div>}
+    {bank && <div className="paper-history"><strong>{bank.title}</strong><small>{bank.account}</small>{bank.holder && <small>a.n. {bank.holder}</small>}</div>}
     {doc.description && <div className="paper-history"><strong>Catatan</strong><small>{doc.description}</small></div>}
     {doc.signoff && <div className="paper-history"><strong>Tanda tangan</strong><small>Penerbit · {doc.signoff.issuer || p.name || BUSINESS_NAME}</small>
       {doc.signoff.counterparty && <small>Pelanggan · {doc.signoff.recipient || doc.customer.name}</small>}

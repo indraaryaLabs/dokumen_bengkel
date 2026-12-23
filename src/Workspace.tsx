@@ -242,7 +242,7 @@ export function Workspace({ state, commit, theme, onTheme, onLock, onLogout, ref
         </div>
       </div>
     </header>
-    {portfolio && <div className="portfolio-strip">Portofolio <span aria-hidden="true">/</span> Data contoh</div>}
+    {portfolio && <div className="portfolio-strip">Ruang portofolio</div>}
     <div className="workspace" data-screen={screen.type}>
       {screen.type === 'list' && <main className="content list-page">
         <div className="page-heading archive-heading">

@@ -46,7 +46,7 @@ test('portofolio menyimpan dokumen per browser dan memvalidasi sesi PIN', async 
   const setup = await owner('session', { pin: '602894', confirm: '602894' })
   const { recovery } = await setup.json()
   assert.ok(recovery)
-  assert.equal((await owner('state')).status, 200)
+  assert.deepEqual((await (await owner('state')).json()).docs, [])
   const operation = crypto.randomUUID()
   const action = { type: 'save', doc: { ...newDocument('invoice'), title: 'Draft portofolio' }, expected: 0 }
   assert.equal((await owner('state', { action, operation }, 'https://outside.example')).status, 403)

@@ -2,7 +2,7 @@ import { PDFDocument, StandardFonts, rgb, type PDFFont } from 'pdf-lib'
 import { BUSINESS_NAME } from './branding.ts'
 import { composeEditionFive } from './pdf-edition-five.ts'
 import { currentTemplateVersion, documentTemplates } from './document-templates.ts'
-import { balances, formatDate, lineTotal, paperTemplate, paperTitle, rupiah, type Doc, type State } from './model.ts'
+import { balances, documentBank, formatDate, lineTotal, paperTemplate, paperTitle, rupiah, type Doc, type State } from './model.ts'
 
 const pageSize: [number, number] = [595.28, 841.89]
 const [width, height] = pageSize
@@ -280,9 +280,11 @@ export async function documentFile(doc: Doc, state: State) {
     for (const entry of money.history) flowText(formatDate(entry.date) + '  ·  ' + (entry.amount < 0 ? 'Koreksi' : entry.method) + '  ·  ' + rupiah(entry.amount), 9)
     y -= 8
   }
-  if ((doc.kind === 'invoice' || doc.kind === 'balance') && money.remaining && profile.account) {
-    flowText('Rekening pembayaran', 10, bold)
-    flowText([profile.bank, profile.account, profile.accountName].filter(Boolean).join('  ·  '), 9)
+  const bank = documentBank(doc, money)
+  if (bank) {
+    flowText(bank.title, 10, bold)
+    flowText(bank.account, 10)
+    if (bank.holder) flowText('a.n. ' + bank.holder, 9)
     y -= 8
   }
   if (doc.description) { flowText('Catatan', 10, bold); flowText(doc.description, 9) }

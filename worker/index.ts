@@ -179,9 +179,14 @@ async function commit(db: Store, owner: string, operation: string, action: Actio
     for (const doc of oldDocuments.values()) {
       changes.push(db.prepare('DELETE FROM garage_documents WHERE owner = ? AND id = ?').bind(owner, doc.id))
     }
-    for (const entry of next.entries.slice(old.entries.length)) {
+    const oldEntries = new Set(old.entries.map(entry => entry.id))
+    for (const entry of next.entries) {
+      if (oldEntries.delete(entry.id)) continue
       changes.push(db.prepare('INSERT INTO garage_entries (owner, id, created, payload) VALUES (?, ?, ?, ?)')
         .bind(owner, entry.id, stamp, JSON.stringify(entry)))
+    }
+    for (const id of oldEntries) {
+      changes.push(db.prepare('DELETE FROM garage_entries WHERE owner = ? AND id = ?').bind(owner, id))
     }
     try {
       await db.batch(changes)

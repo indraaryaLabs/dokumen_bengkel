@@ -1,6 +1,7 @@
+import { flushSync } from 'react-dom'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowLeft, ArrowRight, ChevronDown, CircleCheck, Download, Ellipsis, Check, LayoutTemplate, PencilLine, Plus, Trash2, Upload } from 'lucide-react'
-import { balances, defaultSignoff, documentKinds, lineTotal, MAX_MONEY, newLine, paperTemplate, paperTitle, paymentMethods, rupiah, today, units, validateIssue, type Customer, type Doc, type Line, type MarkKind, type Profile, type State } from './model'
+import { balances, defaultSignoff, documentBank, documentKinds, lineTotal, MAX_MONEY, newLine, paperTemplate, paperTitle, paymentMethods, rupiah, today, units, validateIssue, type Customer, type Doc, type Line, type MarkKind, type Profile, type State } from './model'
 import { Dialog, ErrorText } from './ui'
 import { ChoiceField, DateField } from './Fields'
 import { ExportDialog } from './ExportDialog'
@@ -54,6 +55,7 @@ export function Editor({ initial, state, customers, savedLines, commit, onBack, 
   const [discard, setDiscard] = useState(false)
   const [draftMenu, setDraftMenu] = useState(false)
   const [choosingTemplate, setChoosingTemplate] = useState(false)
+  const [openLine, setOpenLine] = useState(initial.lines.length === 1 ? initial.lines[0].id : '')
   const [picking, setPicking] = useState<'customer' | 'item' | null>(null)
   const [exporting, setExporting] = useState(false)
   const [uploading, setUploading] = useState<MarkKind | null>(null)
@@ -87,7 +89,7 @@ export function Editor({ initial, state, customers, savedLines, commit, onBack, 
     if (!focusLine.current || preview) return
     document.getElementById('item-' + focusLine.current)?.focus()
     focusLine.current = ''
-  }, [doc.lines, preview])
+  }, [doc.lines, preview, openLine])
 
   function showPreview(next: boolean) {
     if (next === preview) return
@@ -109,6 +111,11 @@ export function Editor({ initial, state, customers, savedLines, commit, onBack, 
   async function submit() {
     if (busy || uploading || !form.current) return
     if (preview) { await issue(); return }
+    const invalid = form.current.querySelector<HTMLElement>('input:invalid, textarea:invalid')
+    const invalidLine = invalid?.closest<HTMLElement>('[data-line-id]')?.dataset.lineId
+    if (invalid && invalidLine && !invalid.getClientRects().length) {
+      flushSync(() => setOpenLine(invalidLine))
+    }
     if (!form.current.reportValidity()) return
     setBusy(true); setError('')
     try {
@@ -124,6 +131,7 @@ export function Editor({ initial, state, customers, savedLines, commit, onBack, 
   function addLine() {
     const line = newLine()
     focusLine.current = line.id
+    setOpenLine(line.id)
     write({ lines: [...current.current.lines, line] })
   }
 
@@ -242,7 +250,13 @@ export function Editor({ initial, state, customers, savedLines, commit, onBack, 
     write({ customer: { ...current.current.customer, [key]: value } })
   }
 
+  function finishLine(id: string) {
+    setOpenLine('')
+    document.getElementById('item-summary-' + id)?.focus({ preventScroll: true })
+  }
+
   const amounts = balances(doc, state)
+  const bank = documentBank(doc, amounts)
   const source = state.docs.find(item => item.id === doc.source)
   const isSettlement = doc.kind === 'balance' || doc.kind === 'receipt'
   const header = paperTitle(doc)
@@ -303,18 +317,33 @@ export function Editor({ initial, state, customers, savedLines, commit, onBack, 
           </div>
         </section>
         {!isSettlement && <section className="form-section items-panel">
-          <div className="section-heading"><h2>Item tagihan</h2>{savedLines.length > 0 && <button type="button" className="text-button" disabled={doc.lines.length >= 100} onClick={() => setPicking('item')}>Pilih item lama</button>}</div>
+          <div className="section-heading"><div className="item-heading"><h2>Item tagihan</h2><span className="muted">{doc.lines.length} item</span></div>{savedLines.length > 0 && <button type="button" className="text-button" disabled={doc.lines.length >= 100} onClick={() => setPicking('item')}>Pilih item lama</button>}</div>
           <div className="editor-item-list">
             <div className="editor-table-head" aria-hidden="true"><span>Uraian</span><span>Jumlah</span><span>Satuan</span><span>Harga satuan</span><span>Subtotal</span><span /></div>
-            {doc.lines.map((line, index) => <fieldset className="editor-line" key={line.id} aria-label={'Item ' + (index + 1)}>
+            {doc.lines.map((line, index) => <fieldset className="editor-line" key={line.id} aria-label={'Item ' + (index + 1)}
+              data-line-id={line.id} data-expanded={openLine === line.id}>
+              <button type="button" className="editor-line-summary" id={'item-summary-' + line.id} aria-expanded={openLine === line.id}
+                onClick={() => setOpenLine(openLine === line.id ? '' : line.id)}>
+                <span className="editor-item-number">{index + 1}</span>
+                <span className="editor-item-description"><strong>{line.label || 'Item tanpa nama'}</strong>
+                  <small>{line.qty || '0'} {line.unit} · {rupiah(line.price)}{line.detail && ' · Ada spesifikasi'}</small>
+                </span>
+                <span className="editor-item-amount num">{rupiah(lineTotal(line))}</span>
+                <ChevronDown size={15} aria-hidden="true" />
+              </button>
               <label className="editor-line-name"><span>Jasa atau barang</span><textarea id={'item-' + line.id} rows={1} required placeholder="Nama jasa atau barang" maxLength={200} value={line.label} onChange={event => patchLine(line.id, { label: event.target.value.replace(/\r?\n/g, ' ') })} /></label>
               <label className="editor-line-qty"><span>Jumlah</span><input required inputMode="decimal" aria-label={'Jumlah item ' + (index + 1)} pattern="[0-9]{1,6}([.,][0-9]{1,3})?" maxLength={10} value={line.qty} onChange={event => patchLine(line.id, { qty: event.target.value.replace(/[^0-9.,]/g, '') })} /></label>
               <ChoiceField className="editor-line-unit" label="Satuan" accessibleLabel={'Satuan item ' + (index + 1)} value={line.unit}
                 options={(units.includes(line.unit) ? units : [line.unit, ...units]).map(value => ({ value, label: value }))} onChange={unit => patchLine(line.id, { unit })} />
               <div className="editor-line-price"><MoneyInput label="Harga satuan" value={line.price} onChange={value => patchLine(line.id, { price: value })} /></div>
               <output className="editor-line-total" aria-label={'Subtotal item ' + (index + 1)}>{rupiah(lineTotal(line))}</output>
-              <button type="button" className="icon-btn editor-line-delete" aria-label={'Hapus item ' + (index + 1)} disabled={doc.lines.length <= 1} onClick={() => write({ lines: doc.lines.filter(item => item.id !== line.id) })}><Trash2 size={16} /></button>
+              <button type="button" className="icon-btn editor-line-delete" aria-label={'Hapus item ' + (index + 1)} disabled={doc.lines.length <= 1} onClick={() => {
+                const nearby = doc.lines[index + 1] ?? doc.lines[index - 1]
+                write({ lines: doc.lines.filter(item => item.id !== line.id) })
+                requestAnimationFrame(() => document.getElementById('item-summary-' + nearby?.id)?.focus({ preventScroll: true }))
+              }}><Trash2 size={16} /><span>Hapus</span></button>
               <details className="expander editor-line-detail" open={initial.lines.some(item => item.id === line.id && item.detail) || undefined}><summary>Spesifikasi teknis<ChevronDown size={15} /></summary><label><span className="sr-only">Spesifikasi teknis</span><textarea maxLength={800} rows={2} placeholder="Material, dimensi, finishing, atau nomor gambar" value={line.detail} onChange={event => patchLine(line.id, { detail: event.target.value })} /></label></details>
+              <button type="button" className="text-button editor-line-done" onClick={() => finishLine(line.id)}><Check size={16} /> Selesai</button>
             </fieldset>)}
           </div>
           <button type="button" className="text-button editor-add" disabled={doc.lines.length >= 100} onClick={addLine}><Plus size={18} /> Tambah item</button>
@@ -327,6 +356,10 @@ export function Editor({ initial, state, customers, savedLines, commit, onBack, 
             <DateField label="Tanggal pembayaran" max={today()} value={doc.paymentDate || doc.date} onChange={paymentDate => write({ paymentDate })} />
           </div>}
         </section>}
+        {bank && <div className="editor-bank">
+          <strong>{bank.title} pada dokumen</strong><span>{bank.account}{bank.holder && ' · a.n. ' + bank.holder}</span>
+        </div>}
+        {!bank && (doc.kind === 'invoice' || doc.kind === 'balance') && <p className="editor-bank muted">Isi nomor rekening di Pengaturan untuk menampilkannya di dokumen.</p>}
         <section className="form-section editor-signoff">
           <label className="checkbox"><input type="checkbox" checked={Boolean(doc.signoff)} onChange={event => write({ signoff: event.target.checked ? { ...defaultSignoff } : undefined })} /> Tambahkan ruang tanda tangan</label>
           {doc.signoff && <div className="field-grid">
@@ -384,6 +417,7 @@ export function Editor({ initial, state, customers, savedLines, commit, onBack, 
       key: index, name: item.label, detail: rupiah(item.price) + ' / ' + item.unit, use: () => {
         const lines = current.current.lines
         const filled = { ...item, qty: '1', id: newLine().id }
+        setOpenLine(filled.id)
         write({ lines: lines.length === 1 && !lines[0].label && !lines[0].price ? [filled] : [...lines, filled].slice(0, 100) }); setPicking(null)
       },
     }))} />}

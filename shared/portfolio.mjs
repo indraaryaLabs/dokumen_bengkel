@@ -1,6 +1,6 @@
 import { scrypt, timingSafeEqual } from 'node:crypto'
 import { promisify } from 'node:util'
-import { apply, cleanState, newDocument, RuleError } from '../src/model.ts'
+import { apply, cleanState, RuleError } from '../src/model.ts'
 import { sessionIdleMs, sessionMaxAge } from './session-policy.ts'
 import { digest, equalSecret, isToken, randomToken, readCookie, secureCookie } from './auth.mjs'
 
@@ -17,17 +17,6 @@ function reply(data, status = 200, cookies = []) {
   const outgoing = new Headers(headers)
   cookies.forEach(cookie => outgoing.append('set-cookie', cookie))
   return Response.json(data, { status, headers: outgoing })
-}
-
-function exampleState() {
-  const draft = newDocument('invoice')
-  draft.paidOnIssue = false
-  draft.title = 'Fabrikasi dudukan pompa'
-  draft.customer.name = 'PT Contoh Teknik'
-  draft.lines[0] = { ...draft.lines[0], label: 'Dudukan baja 8 mm', detail: 'Potong, las, dan periksa kelurusan.', qty: '2', unit: 'set', price: 425_000 }
-  draft.description = 'Data contoh portofolio.'
-  const state = apply(cleanState(), { type: 'issue', doc: draft, expected: 0 }, crypto.randomUUID())
-  return apply(state, { type: 'payment', docId: draft.id, amount: 300_000, method: 'Transfer', date: draft.date, note: 'Contoh uang muka' }, crypto.randomUUID())
 }
 
 export function makePortfolio(store, clock = Date.now) {
@@ -93,7 +82,7 @@ export function makePortfolio(store, clock = Date.now) {
             }
 
             const session = randomToken()
-            const next = account ?? { state: exampleState(), operations: [] }
+            const next = account ?? { state: cleanState(), operations: [] }
             let recovery
             if (replace) {
               const salt = randomToken()

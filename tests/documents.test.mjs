@@ -94,29 +94,33 @@ test('invoice lunas mencatat sisa setelah DP dan revisi tidak menduplikasi pemba
   assert.equal(invoiceQueue(state).length, 0)
 })
 
-test('CSV Excel lokal mempertahankan kolom, nominal angka, dan mengamankan teks', () => {
+test('CSV koma dan titik koma mempertahankan tanda kutip, aksen, baris, dan nominal', () => {
   const doc = sample('invoice', 25_000)
   doc.customer.name = '=1+2'
   doc.title = 'Pompa Ø; model "A"\nPengecekan'
-  const csv = archiveCsv(issue(initial, doc))
-  const [head, row, tail] = csv.split('\r\n')
-  assert.ok(head.startsWith('\uFEFF"Nomor";"Jenis dokumen"'))
-  assert.match(row, /;"'=1\+2";"Pompa Ø; model ""A"" Pengecekan";/)
-  assert.match(row, /;25000;0;25000$/)
-  assert.equal(tail, '')
+  const state = issue(initial, doc)
+  for (const delimiter of [',', ';']) {
+    const csv = archiveCsv(state, delimiter)
+    assert.ok(csv.startsWith('\uFEFF"Nomor"' + delimiter + '"Jenis dokumen"'))
+    assert.ok(csv.includes(delimiter + `"'=1+2"` + delimiter + '"Pompa Ø; model ""A""\r\nPengecekan"'))
+    assert.ok(csv.endsWith([25_000, 0, 25_000].join(delimiter) + '\r\n'))
+  }
+  assert.equal(archiveCsv(state), archiveCsv(state, ','))
 })
 
-test('arsip Excel memiliki tabel berfilter, tanggal, dan nominal numerik', () => {
+test('arsip Excel memiliki ringkasan, filter, tanggal dan nominal numerik, serta format cetak', () => {
   const doc = sample('invoice', 25_000)
   doc.customer.name = '=1+1'
   const workbook = unzipSync(new Uint8Array(archiveXlsx(issue(initial, doc))))
   const sheet = strFromU8(workbook['xl/worksheets/sheet1.xml'])
   const table = strFromU8(workbook['xl/tables/table1.xml'])
-  assert.match(table, /<autoFilter ref="A4:I5"\/>/)
-  assert.match(sheet, /<pane ySplit="4"/)
-  assert.match(sheet, /<c r="C5" s="3"><v>\d+<\/v>/)
-  assert.match(sheet, /<c r="D5" s="5" t="inlineStr"><is><t xml:space="preserve">=1\+1/)
-  assert.match(sheet, /<c r="G5" s="4"><v>25000<\/v>/)
+  assert.match(table, /<autoFilter ref="A7:I8"\/>/)
+  assert.match(sheet, /<pane ySplit="7"/)
+  assert.match(sheet, /<c r="C8" s="8"><v>\d+<\/v>/)
+  assert.match(sheet, /<c r="D8" s="7" t="inlineStr"><is><t xml:space="preserve">=1\+1/)
+  assert.match(sheet, /<c r="G8" s="9"><v>25000<\/v>/)
+  assert.match(sheet, /Dokumen terbit/)
+  assert.match(sheet, /orientation="landscape"/)
   assert.match(strFromU8(workbook['xl/styles.xml']), /Rp/)
 })
 
@@ -336,4 +340,46 @@ test('CRUD draf dan arsip dokumen terbit menjaga versi, pembayaran, dan nomor se
   state = apply(state, { type: 'archive', id: note.id, expected: note.version }, id())
   assert.deepEqual(state.entries[0].ledger, note.ledger)
   assert.throws(() => apply(state, { type: 'delete', id: note.id, expected: state.docs[0].version }, id()), /pembayaran/)
+})
+
+test('rekening dapat ditambahkan ke dokumen lama tanpa mengganti nomor atau pembayaran', async () => {
+  const draft = { ...sample('invoice'), paidOnIssue: true }
+  let state = issue(initial, draft)
+  const old = state.docs[0]
+  const profile = { ...state.profile, bank: 'Bank Uji', account: '001002003', accountName: 'Penerbit Uji' }
+  state = apply(state, { type: 'profile', profile }, id())
+  assert.equal(state.docs[0].snapshot.profile.account, '')
+  state = apply(state, { type: 'attach-bank', id: old.id, expected: old.version }, id())
+  const attached = state.docs[0]
+  assert.equal(attached.number, old.number)
+  assert.equal(attached.snapshot.paid, old.snapshot.paid)
+  assert.deepEqual(attached.snapshot.history, old.snapshot.history)
+  assert.equal(attached.snapshot.profile.account, profile.account)
+  assert.throws(() => apply(state, { type: 'attach-bank', id: old.id, expected: attached.version }, id()), /sudah memuat/)
+  state = apply(state, { type: 'profile', profile: { ...profile, account: '111222333' } }, id())
+  assert.equal(state.docs[0].snapshot.profile.account, '001002003')
+  const pdf = await PDFDocument.load(await (await documentFile(attached, state)).arrayBuffer())
+  const contents = pdf.getPages().map(page => Buffer.from(decodePDFRawStream(pdf.context.lookup(page.node.Contents().get(0))).decode()).toString('ascii')).join(' ')
+  const hex = value => Buffer.from(value).toString('hex').toUpperCase()
+  assert.ok(contents.includes(hex('Rekening bengkel')))
+  assert.ok(contents.includes(hex('001002003')))
+  assert.ok(!contents.includes(hex('111222333')))
+})
+
+test('hapus data contoh hanya menghilangkan transaksi awal yang belum diubah', () => {
+  const sampleInvoice = newDocument('invoice')
+  Object.assign(sampleInvoice, { title: 'Fabrikasi dudukan pompa', description: 'Data contoh portofolio.', paidOnIssue: false })
+  sampleInvoice.customer.name = 'PT Contoh Teknik'
+  Object.assign(sampleInvoice.lines[0], { label: 'Dudukan baja 8 mm', detail: 'Potong, las, dan periksa kelurusan.', qty: '2', unit: 'set', price: 425_000 })
+  let state = issue(initial, sampleInvoice)
+  state = apply(state, { ...payment(sampleInvoice, 300_000), note: 'Contoh uang muka' }, id())
+  const sampleDoc = state.docs[0]
+  const action = { type: 'remove-example', id: sampleDoc.id, expected: sampleDoc.version }
+  const realPayment = apply(state, payment(sampleDoc, 50_000), id())
+  assert.throws(() => apply(realPayment, action, id()), /perubahan transaksi/)
+  assert.throws(() => apply(state, { ...action, expected: 0 }, id()), /telah berubah/)
+  const removed = apply(state, action, id())
+  assert.equal(removed.docs.length, 0)
+  assert.equal(removed.entries.length, 0)
+  assert.notEqual(issue(removed, sample('invoice')).docs[0].number, sampleDoc.number)
 })
