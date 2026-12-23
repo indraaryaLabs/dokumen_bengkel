@@ -1,17 +1,23 @@
-import { BlobPreconditionFailedError, get, put } from '@vercel/blob'
+import { BlobNotFoundError, BlobPreconditionFailedError, get, head, put } from '@vercel/blob'
 
 export const portfolioBlob = {
-  async read(path) {
-    const result = await get(path, { access: 'private', useCache: false })
+  async read(path, forWrite = false) {
+    let metadata
+    if (forWrite) {
+      try { metadata = await head(path) }
+      catch (error) { if (error instanceof BlobNotFoundError) return null; throw error }
+    }
+    const result = await get(metadata?.url ?? path, { access: 'private', useCache: false })
     if (!result) return null
-    if (result.statusCode !== 200 || !result.stream || !result.blob.etag) throw new Error('Unexpected Blob response')
-    return { value: await new Response(result.stream).json(), etag: result.blob.etag }
+    if (result.statusCode !== 200 || !result.stream) throw new Error('Unexpected Blob response')
+    // Conditional puts compare the storage ETag, which head returns without CDN response formatting.
+    return { value: await new Response(result.stream).json(), etag: metadata?.etag }
   },
   async write(path, value, etag) {
     try {
       await put(path, JSON.stringify(value), {
         access: 'private', addRandomSuffix: false, allowOverwrite: Boolean(etag), ifMatch: etag,
-        contentType: 'application/json',
+        contentType: 'application/json', cacheControlMaxAge: 60,
       })
       return true
     } catch (error) {

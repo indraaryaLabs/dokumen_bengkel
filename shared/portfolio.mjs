@@ -60,7 +60,7 @@ export function makePortfolio(store, clock = Date.now) {
 
     try {
       for (let attempt = 0; attempt < 3; attempt += 1) {
-        const version = await store.read(key)
+        const version = await store.read(key, method === 'POST')
         const account = version?.value
         const token = readCookie(request, sessionCookie)
         const unlocked = Boolean(account?.expires > now && isToken(token) && await equalSecret(await digest(token), account.session))
