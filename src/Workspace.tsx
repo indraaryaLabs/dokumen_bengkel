@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronDown, ChevronRight, Download, FileText, LockKeyhole, LogOut, Plus, Search, Settings2, Wallet, X } from 'lucide-react'
+import { ChevronRight, Download, FileText, LockKeyhole, Plus, Search, Settings2, Wallet, X } from 'lucide-react'
 import { documentKinds, createFrom, duplicate, formatDate, newDocument, normalizedPhone, paperTitle, rupiah, type Action, type Doc, type Kind, type State } from './model'
+import { ChoiceField } from './Fields'
 import { ArchiveExport } from './ArchiveExport'
 import { archivedValue, filterArchive, filters, invoiceQueue, isOverdue, nextDocument, paymentDocument, type Filter } from './ledger'
 import { BUSINESS_NAME } from './branding'
@@ -10,6 +11,7 @@ import { DocumentView } from './DocumentView'
 import { Settings } from './Settings'
 import type { Theme } from './App'
 import { changeView } from './motion'
+import { sessionWarningMs } from '../shared/session-policy'
 
 export type Commit = (action: Action) => Promise<State>
 type Section = 'list' | 'payments' | 'settings'
@@ -27,15 +29,22 @@ function route(state: State): Screen {
   return { type: 'list' }
 }
 
-export function Workspace({ state, commit, theme, onTheme, onLock, onLogout, refresh, demo = false, portfolio = false }: {
+export function Workspace({ state, commit, theme, onTheme, onLock, onLogout, refresh, demo = false, portfolio = false, sessionDeadline, renewSession, verifySession }: {
   state: State; commit: Commit; theme: Theme; onTheme: (theme: Theme) => void; onLock: () => Promise<void>; onLogout: () => Promise<void>; refresh: () => Promise<State | null | void>; demo?: boolean; portfolio?: boolean
+  sessionDeadline?: number; renewSession?: () => Promise<number>; verifySession?: (clearOnFailure: boolean) => Promise<void>
 }) {
   const [screen, setScreen] = useState<Screen>(() => route(state))
   const [chooser, setChooser] = useState(false)
   const [archiveExport, setArchiveExport] = useState(false)
-  const [accessMenu, setAccessMenu] = useState<'menu' | 'lock' | 'logout' | null>(null)
+  const [accessMenu, setAccessMenu] = useState<'lock' | 'logout' | null>(null)
   const [sessionBusy, setSessionBusy] = useState(false)
   const [lockError, setLockError] = useState('')
+  const [expiryWarning, setExpiryWarning] = useState(false)
+  const [expiryError, setExpiryError] = useState('')
+  const [extending, setExtending] = useState(false)
+  const activity = useRef(Date.now())
+  const sentAt = useRef(0)
+  const checkingSession = useRef(false)
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState<Filter>('Semua')
   const [kindFilter, setKindFilter] = useState<Kind | ''>('')
@@ -46,6 +55,60 @@ export function Workspace({ state, commit, theme, onTheme, onLock, onLogout, ref
   const exitEditor = useRef<(() => Promise<Doc>) | null>(null)
   const registerExit = useCallback((save: (() => Promise<Doc>) | null) => { exitEditor.current = save }, [])
   const detail = screen.type === 'detail' ? state.docs.find(doc => doc.id === screen.id) : null
+
+  useEffect(() => {
+    if (!sessionDeadline || !renewSession || !verifySession) return
+    const deadline = sessionDeadline
+    const renew = renewSession
+    const verify = verifySession
+    const registerActivity = () => {
+      if (document.visibilityState === 'visible') activity.current = Date.now()
+    }
+    const signal = () => {
+      if (checkingSession.current) return
+      const now = Date.now()
+      if (now >= deadline) {
+        checkingSession.current = true
+        void verify(true).finally(() => { checkingSession.current = false })
+        return
+      }
+      if (activity.current > sentAt.current && now - sentAt.current >= 60_000 && (now < deadline - sessionWarningMs || !sentAt.current)) {
+        sentAt.current = now
+        checkingSession.current = true
+        void renew().catch(() => undefined).finally(() => { checkingSession.current = false })
+      }
+      setExpiryWarning(now >= deadline - sessionWarningMs)
+    }
+    const events = ['pointerdown', 'keydown', 'input', 'scroll'] as const
+    for (const event of events) window.addEventListener(event, registerActivity, { capture: true, passive: true })
+    document.addEventListener('visibilitychange', signal)
+    const timer = window.setInterval(signal, 5_000)
+    signal()
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', signal)
+      for (const event of events) window.removeEventListener(event, registerActivity, true)
+    }
+  }, [sessionDeadline, renewSession, verifySession])
+
+  useEffect(() => {
+    if (!expiryWarning) return
+    setExpiryError('')
+    let active = true
+    void exitEditor.current?.().catch(() => { if (active) setExpiryError('Draf belum tersimpan. Lanjutkan sesi untuk mencoba lagi.') })
+    return () => { active = false }
+  }, [expiryWarning])
+
+  async function extendSession() {
+    setExtending(true); setExpiryError('')
+    try {
+      const validUntil = await renewSession?.()
+      sentAt.current = Date.now()
+      if (validUntil && validUntil > Date.now() + sessionWarningMs) setExpiryWarning(false)
+      else setExpiryError('Batas sesi sudah dekat. Kunci ruang kerja, lalu masuk kembali dengan PIN.')
+    } catch (error) { setExpiryError((error as Error).message) }
+    finally { setExtending(false) }
+  }
 
   useEffect(() => {
     const restoration = history.scrollRestoration
@@ -102,14 +165,15 @@ export function Workspace({ state, commit, theme, onTheme, onLock, onLogout, ref
     catch { return }
     navigate({ type })
   }
-  async function openAccessMenu() {
-    try { if (screen.type === 'editor') await exitEditor.current?.() }
-    catch { return }
-    setLockError(''); setAccessMenu('menu')
+  function openAccessMenu() {
+    setLockError(''); setAccessMenu('lock')
   }
   async function sessionAction(kind: 'lock' | 'logout') {
     setSessionBusy(true); setLockError('')
-    try { await (kind === 'lock' ? onLock() : onLogout()) }
+    try {
+      await exitEditor.current?.()
+      await (kind === 'lock' ? onLock() : onLogout())
+    }
     catch (error) { setLockError((error as Error).message) }
     finally { setSessionBusy(false) }
   }
@@ -173,7 +237,7 @@ export function Workspace({ state, commit, theme, onTheme, onLock, onLogout, ref
             <button key={item.type} aria-current={active === item.type ? 'page' : undefined} onClick={() => void section(item.type)}>{item.title}</button>)}
         </nav>
         <div className="header-actions">
-          <button className="icon-btn lock-trigger" title="Akun dan sesi" aria-label="Akun dan sesi" aria-haspopup="dialog" onClick={() => void openAccessMenu()}><LockKeyhole size={18} /></button>
+          <button className="icon-btn lock-trigger" title={demo ? "Tutup ruang uji" : "Kunci ruang kerja"} aria-label={demo ? "Tutup ruang uji" : "Kunci ruang kerja"} aria-haspopup="dialog" onClick={openAccessMenu}><LockKeyhole size={18} /></button>
           {screen.type === 'list' && <button className="button primary header-create" onClick={() => setChooser(true)}><Plus size={18} /> <span>Dokumen baru</span></button>}
         </div>
       </div>
@@ -182,7 +246,7 @@ export function Workspace({ state, commit, theme, onTheme, onLock, onLogout, ref
     <div className="workspace" data-screen={screen.type}>
       {screen.type === 'list' && <main className="content list-page">
         <div className="page-heading archive-heading">
-          <div><h1>Arsip dokumen</h1><p className="muted">{state.docs.length ? state.docs.length + ' dokumen' : 'Estimasi, invoice, dan nota bengkel'}</p></div>
+          <div><h1>Arsip dokumen</h1><p className="muted">{state.docs.length ? (filter === 'Diarsipkan' ? state.docs.filter(doc => doc.archivedAt).length + ' diarsipkan' : state.docs.filter(doc => !doc.archivedAt).length + ' di daftar') : 'Estimasi, invoice, dan nota bengkel'}</p></div>
           {!!queue.length && <button className="archive-total" onClick={() => void section('payments')}><span><small>Sisa invoice</small><strong className="num">{rupiah(outstanding)}</strong></span><ChevronRight size={18} /></button>}
         </div>
         <section className="listing" aria-label="Arsip dokumen">
@@ -192,7 +256,8 @@ export function Workspace({ state, commit, theme, onTheme, onLock, onLogout, ref
               <label className="search-field"><Search size={17} /><input placeholder="Cari dokumen…" aria-label="Cari dokumen atau pelanggan" value={search} onChange={event => setSearch(event.target.value)} />
                 {search && <button className="icon-btn search-clear" onClick={() => setSearch('')} aria-label="Hapus pencarian"><X size={15} /></button>}
               </label>
-              <label className="select-label"><span className="sr-only">Jenis dokumen</span><select value={kindFilter} onChange={event => setKindFilter(event.target.value as Kind | '')}><option value="">Semua jenis</option>{(Object.keys(documentKinds) as Kind[]).map(kind => <option key={kind} value={kind}>{documentKinds[kind].label}</option>)}</select><ChevronDown size={15} /></label>
+              <ChoiceField compact label="Jenis dokumen" className="archive-kind" value={kindFilter} onChange={setKindFilter}
+                options={[{ value: '', label: 'Semua jenis' }, ...(Object.keys(documentKinds) as Kind[]).map(value => ({ value, label: documentKinds[value].label }))]} />
               {state.docs.some(doc => doc.issuedAt) && <button className="button secondary archive-export" aria-haspopup="dialog" onClick={() => setArchiveExport(true)}><Download size={16} /> Ekspor arsip</button>}
             </div>
           </div>
@@ -241,12 +306,12 @@ export function Workspace({ state, commit, theme, onTheme, onLock, onLogout, ref
           </section>
         </div>
       </main>}
-      {screen.type === 'settings' && <Settings profile={state.profile} commit={commit} onBack={list} theme={theme} onTheme={onTheme} onBackup={() => exportBackup(state)} onSaved={() => setToast('Pengaturan tersimpan.')} />}
+      {screen.type === 'settings' && <Settings onLogout={portfolio || demo ? undefined : () => { setLockError(''); setAccessMenu('logout') }} profile={state.profile} commit={commit} onBack={list} theme={theme} onTheme={onTheme} onBackup={() => exportBackup(state)} onSaved={() => setToast('Pengaturan tersimpan.')} />}
       {screen.type === 'editor' && <Editor key={screen.doc.id} initial={screen.doc} state={state} customers={customers} savedLines={savedLines} commit={commit}
-        registerExit={registerExit} backLabel={backLabel} onBack={back} onIssued={issued} onReload={refresh} />}
+        registerExit={registerExit} backLabel={backLabel} onBack={back} onDeleted={() => { navigate({ type: 'list' }, true); setToast('Draf dihapus.') }} onIssued={issued} onReload={refresh} />}
       {detail && <DocumentView key={detail.id} doc={detail} state={state} commit={commit} backLabel={backLabel} onBack={back} open={open}
         onDuplicate={() => edit(duplicate(detail))} onRevise={() => edit(createFrom(detail, detail.kind, true))}
-        onCreate={kind => createRelated(detail, kind)} onInvoice={() => createRelated(detail, 'invoice')} onNotice={setToast} />}
+        onDeleted={() => { navigate({ type: 'list' }, true); setToast('Dokumen dihapus.') }} onCreate={kind => createRelated(detail, kind)} onInvoice={() => createRelated(detail, 'invoice')} onNotice={setToast} />}
     </div>
     {showMobileNav && <nav className="mobile-dock" aria-label="Navigasi bawah">
       <div className="dock-sections" data-active={active}>
@@ -258,15 +323,15 @@ export function Workspace({ state, commit, theme, onTheme, onLock, onLogout, ref
     </nav>}
     {chooser && <DocChooser onClose={() => setChooser(false)} onChoose={newDraft} />}
     {archiveExport && <ArchiveExport state={state} onClose={() => setArchiveExport(false)} />}
-    {accessMenu === 'menu' && <Dialog title="Akun dan sesi" onClose={() => setAccessMenu(null)}>
-      <div className="choices">
-        {!demo && <button className="choice" onClick={() => setAccessMenu('lock')}><LockKeyhole size={18} /><span><strong>Kunci ruang kerja</strong><small>Buka lagi dengan PIN.</small></span></button>}
-        <button className="choice" onClick={() => setAccessMenu('logout')}><LogOut size={18} /><span><strong>Keluar</strong><small>Akhiri sesi di perangkat ini.</small></span></button>
-      </div>
+    {accessMenu && <Dialog title={accessMenu === 'logout' ? 'Keluar dari akun?' : demo ? 'Tutup ruang uji?' : 'Kunci ruang kerja?'} onClose={() => setAccessMenu(null)} dismissible={!sessionBusy}>
+      <p className="muted">{accessMenu === 'logout' ? 'Masuk lagi dengan akun pemilik dan PIN untuk membuka dokumen.' : demo ? 'Ruang uji bisa dibuka lagi dari browser ini.' : 'Draf disimpan sebelum ruang kerja dikunci. Masukkan PIN untuk membuka kembali.'}</p><ErrorText error={lockError} />
+      <div className="dialog-actions"><button className="button secondary" disabled={sessionBusy} onClick={() => setAccessMenu(null)}>Batal</button><button className="button primary" disabled={sessionBusy} onClick={() => void sessionAction(accessMenu)}>{sessionBusy ? 'Memproses…' : demo ? 'Tutup ruang uji' : accessMenu === 'lock' ? 'Kunci' : 'Keluar'}</button></div>
     </Dialog>}
-    {(accessMenu === 'lock' || accessMenu === 'logout') && <Dialog title={accessMenu === 'lock' ? 'Kunci ruang kerja?' : `Keluar dari ${BUSINESS_NAME}?`} onClose={() => setAccessMenu(null)} dismissible={!sessionBusy}>
-      <p className="muted">{accessMenu === 'lock' ? 'Buka kembali ruang kerja ini dengan PIN Anda.' : demo ? 'Ruang uji dapat dibuka kembali dari browser ini.' : portfolio ? 'Masukkan PIN untuk kembali ke arsip portofolio.' : 'Masuk kembali dengan akun pemilik dan PIN untuk membuka dokumen.'}</p><ErrorText error={lockError} />
-      <div className="dialog-actions"><button className="button secondary" disabled={sessionBusy} onClick={() => setAccessMenu(null)}>Batal</button><button className="button primary" disabled={sessionBusy} onClick={() => void sessionAction(accessMenu)}>{sessionBusy ? 'Memproses…' : accessMenu === 'lock' ? 'Kunci' : 'Keluar'}</button></div>
+    {expiryWarning && !accessMenu && <Dialog title="Sesi PIN akan berakhir" onClose={() => undefined} dismissible={false}>
+      <p className="muted">Ruang kerja akan terkunci dalam waktu kurang dari dua menit. Pilih lanjutkan jika masih bekerja.</p>
+      <ErrorText error={expiryError || lockError} />
+      <div className="dialog-actions"><button className="button secondary" disabled={extending || sessionBusy} onClick={() => void sessionAction('lock')}>Kunci sekarang</button>
+        <button className="button primary" disabled={extending || sessionBusy} onClick={() => void extendSession()}>{extending ? 'Memperpanjang…' : 'Lanjutkan sesi'}</button></div>
     </Dialog>}
     {toast && <div className="toast" role="status">{toast}</div>}
   </div>

@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowLeft, ArrowRight, ChevronDown, CircleCheck, Download, Ellipsis, Check, LayoutTemplate, PencilLine, Plus, Trash2, Upload } from 'lucide-react'
-import { balances, defaultSignoff, documentKinds, lineTotal, MAX_MONEY, newLine, paperTemplate, paperTitle, paymentMethods, rupiah, today, units, validateIssue, type Customer, type Doc, type Line, type MarkKind, type Method, type Profile, type State } from './model'
+import { balances, defaultSignoff, documentKinds, lineTotal, MAX_MONEY, newLine, paperTemplate, paperTitle, paymentMethods, rupiah, today, units, validateIssue, type Customer, type Doc, type Line, type MarkKind, type Profile, type State } from './model'
 import { Dialog, ErrorText } from './ui'
+import { ChoiceField, DateField } from './Fields'
 import { ExportDialog } from './ExportDialog'
 import { PrintPreview, usePrintDocument } from './PrintPreview'
 import { TemplatePicker } from './TemplatePicker'
 import { defaultDocumentTemplate, printEditions, type DocumentTemplate } from './document-templates'
 import type { Commit } from './Workspace'
 import { changeView } from './motion'
+
+const methodChoices = paymentMethods.map(value => ({ value, label: value }))
 
 function MarkField({ kind, label, marks, selected, uploading, choose, upload }: {
   kind: MarkKind; label: string; marks: Profile['marks']; selected?: string; uploading: MarkKind | null
@@ -16,10 +19,8 @@ function MarkField({ kind, label, marks, selected, uploading, choose, upload }: 
   const options = marks?.filter(mark => mark.kind === kind) ?? []
   const preview = options.find(mark => mark.id === selected)
   return <div className="workshop-mark">
-    <label>{label}<select value={selected ?? ''} onChange={event => choose(kind, event.target.value)}>
-      <option value="">Jangan tampilkan</option>
-      {options.map(mark => <option value={mark.id} key={mark.id}>{mark.name}</option>)}
-    </select></label>
+    <ChoiceField label={label} value={selected ?? ''} options={[{ value: '', label: 'Jangan tampilkan' }, ...options.map(mark => ({ value: mark.id, label: mark.name }))]}
+      onChange={id => choose(kind, id)} />
     <label className="mark-upload button secondary">
       <Upload size={16} aria-hidden="true" />{uploading === kind ? 'Menyimpan…' : 'Unggah PNG/JPG'}
       <input className="sr-only" type="file" accept="image/png,image/jpeg,.png,.jpg,.jpeg" disabled={Boolean(uploading)}
@@ -40,10 +41,10 @@ export function MoneyInput({ value, onChange, label }: { value: number; onChange
   }} /></span></label>
 }
 
-export function Editor({ initial, state, customers, savedLines, commit, onBack, onIssued, onReload, registerExit, backLabel }: {
+export function Editor({ initial, state, customers, savedLines, commit, onBack, onIssued, onReload, registerExit, backLabel, onDeleted }: {
   initial: Doc; state: State; customers: Customer[]; savedLines: Line[]; commit: Commit; onBack: () => void
   onIssued: (doc: Doc) => void; onReload: () => Promise<State | null | void>
-  registerExit: (save: (() => Promise<Doc>) | null) => void; backLabel: string
+  onDeleted: () => void; registerExit: (save: (() => Promise<Doc>) | null) => void; backLabel: string
 }) {
   const [doc, setDoc] = useState(initial)
   const [preview, setPreview] = useState(() => location.hash.endsWith('/tinjau'))
@@ -166,7 +167,7 @@ export function Editor({ initial, state, customers, savedLines, commit, onBack, 
 
   async function persist(force = false): Promise<Doc> {
     window.clearTimeout(autosave.current)
-    if (pipeline.current) await pipeline.current
+    while (pipeline.current) await pipeline.current
     if (changed.current === saved.current && (!force || version.current)) return { ...current.current, version: version.current }
     const mark = changed.current
     const source = current.current
@@ -211,7 +212,7 @@ export function Editor({ initial, state, customers, savedLines, commit, onBack, 
     window.clearTimeout(autosave.current)
     setBusy(true); setError('')
     try {
-      if (pipeline.current) await pipeline.current
+      while (pipeline.current) await pipeline.current
       const result = await commit({ type: 'issue', doc: current.current, expected: version.current })
       const issued = result.docs.find(item => item.id === current.current.id)
       if (!issued?.issuedAt) throw new Error('Dokumen belum berhasil diterbitkan.')
@@ -226,9 +227,10 @@ export function Editor({ initial, state, customers, savedLines, commit, onBack, 
     setBusy(true); setError('')
     window.clearTimeout(autosave.current)
     try {
-      if (pipeline.current) await pipeline.current
+      while (pipeline.current) await pipeline.current
       if (version.current) await commit({ type: 'discard', id: current.current.id, expected: version.current })
-      onBack()
+      saved.current = changed.current
+      onDeleted()
     } catch (caught) {
       setError((caught as Error).message); setDiscard(false)
     } finally { setBusy(false) }
@@ -256,7 +258,7 @@ export function Editor({ initial, state, customers, savedLines, commit, onBack, 
       </div>
       <div className="editor-tools">
         {preview ? <div><h1 tabIndex={-1} id="review-title">Tinjau {shortName}</h1></div>
-          : <div><h1 tabIndex={-1} id="editor-title">{doc.revises ? 'Revisi ' + shortName : 'Buat ' + shortName}</h1></div>}
+          : <div><h1 tabIndex={-1} id="editor-title">{doc.revises ? 'Revisi ' + shortName : (initial.version ? 'Edit ' : 'Buat ') + shortName}</h1></div>}
         <button type="button" className="template-control" onClick={() => setChoosingTemplate(true)} aria-label={'Pilih template, saat ini ' + printEditions[template].name} aria-haspopup="dialog">
           <LayoutTemplate size={16} /><span>{printEditions[template].name}</span><ChevronDown size={13} />
         </button>
@@ -267,15 +269,16 @@ export function Editor({ initial, state, customers, savedLines, commit, onBack, 
         onSubmit={event => { event.preventDefault(); void submit() }}>
         {isSettlement && !doc.revises && <section className="form-section">
           <h2>Referensi transaksi</h2>
-          <label>Invoice sumber<select value={doc.source} onChange={event => {
-            const invoice = knownInvoices.find(item => item.id === event.target.value)
+          <ChoiceField label="Invoice sumber" value={doc.source} options={[{ value: '', label: 'Masukkan transaksi secara manual' },
+            ...knownInvoices.map(item => ({ value: item.id, label: item.number + ' · ' + item.title }))]} onChange={id => {
+            const invoice = knownInvoices.find(item => item.id === id)
             write(invoice ? { source: invoice.id, ledger: invoice.ledger, customer: invoice.customer, title: invoice.title } : { source: '', ledger: doc.id })
-          }}><option value="">Masukkan transaksi secara manual</option>{knownInvoices.map(item => <option key={item.id} value={item.id}>{item.number} · {item.title}</option>)}</select></label>
+          }} />
           {!source && <div className="field-grid manual-amounts">
             <label className="full">Nomor atau referensi transaksi<input required maxLength={100} value={doc.reference} onChange={event => write({ reference: event.target.value })} /></label>
             <MoneyInput label="Total transaksi" value={doc.externalTotal} onChange={value => write({ externalTotal: value })} />
             <MoneyInput label="Sudah diterima" value={doc.externalPaid} onChange={value => write({ externalPaid: value })} />
-            {doc.kind === 'receipt' && <label>Metode pembayaran<select value={doc.method} onChange={event => write({ method: event.target.value as Method })}>{paymentMethods.map(method => <option key={method}>{method}</option>)}</select></label>}
+            {doc.kind === 'receipt' && <ChoiceField label="Metode pembayaran" value={doc.method} options={methodChoices} onChange={method => write({ method })} />}
           </div>}
         </section>}
         <div className="editor-subject"><label><span>Judul pekerjaan</span>
@@ -294,9 +297,9 @@ export function Editor({ initial, state, customers, savedLines, commit, onBack, 
             </details>
           </div>
           <div className="editor-date-fields">
-            <label>Tanggal dokumen<input type="date" required value={doc.date} onChange={event => write({ date: event.target.value })} /></label>
+            <DateField label="Tanggal dokumen" value={doc.date} onChange={date => write({ date })} />
             {(doc.kind === 'invoice' || doc.kind === 'balance') &&
-              <label>Jatuh tempo<input type="date" min={doc.date} value={doc.due} onChange={event => write({ due: event.target.value })} /></label>}
+              <DateField label="Jatuh tempo" optional min={doc.date} value={doc.due} onChange={due => write({ due })} />}
           </div>
         </section>
         {!isSettlement && <section className="form-section items-panel">
@@ -306,7 +309,8 @@ export function Editor({ initial, state, customers, savedLines, commit, onBack, 
             {doc.lines.map((line, index) => <fieldset className="editor-line" key={line.id} aria-label={'Item ' + (index + 1)}>
               <label className="editor-line-name"><span>Jasa atau barang</span><textarea id={'item-' + line.id} rows={1} required placeholder="Nama jasa atau barang" maxLength={200} value={line.label} onChange={event => patchLine(line.id, { label: event.target.value.replace(/\r?\n/g, ' ') })} /></label>
               <label className="editor-line-qty"><span>Jumlah</span><input required inputMode="decimal" aria-label={'Jumlah item ' + (index + 1)} pattern="[0-9]{1,6}([.,][0-9]{1,3})?" maxLength={10} value={line.qty} onChange={event => patchLine(line.id, { qty: event.target.value.replace(/[^0-9.,]/g, '') })} /></label>
-              <label className="editor-line-unit"><span>Satuan</span><select aria-label={'Satuan item ' + (index + 1)} value={line.unit} onChange={event => patchLine(line.id, { unit: event.target.value })}>{!units.includes(line.unit) && <option>{line.unit}</option>}{units.map(unit => <option key={unit}>{unit}</option>)}</select></label>
+              <ChoiceField className="editor-line-unit" label="Satuan" accessibleLabel={'Satuan item ' + (index + 1)} value={line.unit}
+                options={(units.includes(line.unit) ? units : [line.unit, ...units]).map(value => ({ value, label: value }))} onChange={unit => patchLine(line.id, { unit })} />
               <div className="editor-line-price"><MoneyInput label="Harga satuan" value={line.price} onChange={value => patchLine(line.id, { price: value })} /></div>
               <output className="editor-line-total" aria-label={'Subtotal item ' + (index + 1)}>{rupiah(lineTotal(line))}</output>
               <button type="button" className="icon-btn editor-line-delete" aria-label={'Hapus item ' + (index + 1)} disabled={doc.lines.length <= 1} onClick={() => write({ lines: doc.lines.filter(item => item.id !== line.id) })}><Trash2 size={16} /></button>
@@ -319,8 +323,8 @@ export function Editor({ initial, state, customers, savedLines, commit, onBack, 
           <h2>Pembayaran</h2>
           {doc.kind === 'invoice' && <label className="checkbox"><input type="checkbox" checked={doc.paidOnIssue === true} onChange={event => write({ paidOnIssue: event.target.checked, paymentDate: doc.paymentDate || today() })} /> Catat lunas saat diterbitkan</label>}
           {(doc.kind === 'note' || doc.paidOnIssue) && <div className="field-grid">
-            <label>Metode pembayaran<select value={doc.method} onChange={event => write({ method: event.target.value as Method })}>{paymentMethods.map(method => <option key={method}>{method}</option>)}</select></label>
-            <label>Tanggal pembayaran<input type="date" required max={today()} value={doc.paymentDate || doc.date} onChange={event => write({ paymentDate: event.target.value })} /></label>
+            <ChoiceField label="Metode pembayaran" value={doc.method} options={methodChoices} onChange={method => write({ method })} />
+            <DateField label="Tanggal pembayaran" max={today()} value={doc.paymentDate || doc.date} onChange={paymentDate => write({ paymentDate })} />
           </div>}
         </section>}
         <section className="form-section editor-signoff">
@@ -367,11 +371,11 @@ export function Editor({ initial, state, customers, savedLines, commit, onBack, 
     </div></div>
     {choosingTemplate && <TemplatePicker current={template} apply={useTemplate} close={() => setChoosingTemplate(false)} doc={doc} state={state} />}
     {draftMenu && <Dialog title="Opsi draf" onClose={() => setDraftMenu(false)}><div className="choices">
-      <button className="choice" onClick={() => { setDraftMenu(false); void persist().catch(() => undefined) }}>Simpan draf</button>
-      <button className="choice" onClick={() => { setDraftMenu(false); setDiscard(true) }}>Buang draf</button>
+      <button className="choice" onClick={() => { setDraftMenu(false); void persist(true).catch(() => undefined) }}>Simpan draf</button>
+      <button className="choice" onClick={() => { setDraftMenu(false); setDiscard(true) }}>Hapus draf</button>
     </div></Dialog>}
-    {discard && <Dialog title="Buang draf?" onClose={() => setDiscard(false)} dismissible={!busy}>
-      <p className="muted">Draf ini akan dihapus dari arsip Anda.</p><div className="dialog-actions"><button className="button secondary" disabled={busy} onClick={() => setDiscard(false)}>Batal</button><button className="button danger" disabled={busy} onClick={removeDraft}>Buang draf</button></div>
+    {discard && <Dialog title="Hapus draf?" onClose={() => setDiscard(false)} dismissible={!busy}>
+      <p className="muted">Draf ini akan dihapus dari arsip Anda.</p><div className="dialog-actions"><button className="button secondary" disabled={busy} onClick={() => setDiscard(false)}>Batal</button><button className="button danger" disabled={busy} onClick={removeDraft}>Hapus draf</button></div>
     </Dialog>}
     {picking === 'customer' && <Picker title="Pilih pelanggan" close={() => setPicking(null)} rows={customers.map((item, index) => ({
       key: index, name: item.name, detail: item.phone, use: () => { write({ customer: { ...item } }); setPicking(null) },

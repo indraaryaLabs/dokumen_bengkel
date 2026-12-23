@@ -47,7 +47,7 @@ export function Dialog({ title, children, onClose, className = '', dismissible =
         dragStart.current = null
       }} onPointerCancel={() => { dragStart.current = null }}><span /></button>}
     <div className="dialog-inner">
-      <div className="dialog-head"><h2>{title}</h2>{dismissible && <button aria-label="Tutup" className="icon-btn" onClick={dismiss}><X size={20} /></button>}</div>
+      <div className="dialog-head"><h2>{title}</h2>{dismissible && <button type="button" aria-label="Tutup" className="icon-btn" onClick={dismiss}><X size={20} /></button>}</div>
       {children}
     </div>
   </dialog>

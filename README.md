@@ -6,6 +6,7 @@ Aplikasi dokumen untuk bengkel las, bubut, fabrikasi, dan perawatan mesin. Dari 
 
 ## Dokumen dan pembayaran
 
+- Draf terbuka kembali dari daftar dan tersimpan otomatis saat diedit. Dokumen terbit dapat direvisi atau diarsipkan. Dokumen tanpa pembayaran atau tautan transaksi bisa dihapus permanen setelah diarsipkan.
 - Pilih template dan lihat perubahan pada pratinjau A4. Surat Resmi dipilih secara default. Tanda tangan, stempel, dan ruang meterai dapat diatur per dokumen.
 - Invoice dicatat lunas saat diterbitkan secara default. Matikan opsi ini untuk menerima DP atau menagih sisa pembayaran. Nota dicatat lunas saat diterbitkan.
 - Unduh PDF A4, PNG, atau JPG dari dokumen terbit. Arsip bisa diekspor ke Excel atau CSV. Cadangan data JSON tersedia di Pengaturan.
@@ -15,6 +16,8 @@ Aplikasi dokumen untuk bengkel las, bubut, fabrikasi, dan perawatan mesin. Dari 
 Deployment produksi menyimpan draf, dokumen, riwayat pembayaran, profil, dan gambar pengesahan di **Vercel Blob privat**. PDF dan gambar ekspor dibuat saat diminta. Satu ruang portofolio memakai satu arsip JSON dengan batas 1.200.000 karakter. Panjang rincian, jumlah item, dan ukuran gambar menentukan berapa banyak dokumen yang muat.
 
 Browser mengenali ruang melalui cookie pada alamat yang dipakai. PIN membuka arsip pada browser tersebut. Browser lain, profil browser baru, atau perpindahan antara domain utama dan domain bawaan Vercel akan membuka ruang terpisah. Simpan kode pemulihan PIN dan unduh cadangan sebelum menghapus data situs.
+
+Ruang kerja terkunci setelah sekitar 30 menit tanpa aktivitas. Peringatan muncul pada dua menit terakhir. Editor menyimpan perubahan otomatis dan mencoba menyelesaikan penyimpanan ketika peringatan muncul. Sesi aktif berlaku maksimal 12 jam, lalu perlu PIN lagi.
 
 ## Menjalankan secara lokal
 
@@ -41,4 +44,4 @@ Buka `http://localhost:5173`. Server pengembangan memakai SQLite dalam memori da
 
 Hubungkan repositori ke Vercel dan gunakan Node.js 24. `vercel.json` menjalankan `npm run build:vercel`, yang membangun frontend ke `build-client/` dan mengemas modul untuk Vercel Function. Produksi membutuhkan private Blob store yang terhubung ke project atau `BLOB_READ_WRITE_TOKEN` pada environment Production. Pemeriksaan awal backend tersedia di `/api/ready`.
 
-Deployment Preview di domain bawaan Vercel memakai data contoh dan menyimpan perubahan di IndexedDB. Cloudflare D1 dan akses melalui akun ChatGPT digunakan oleh deployment privat yang terpisah. Adapter tersebut memakai `BENGKEL_SITE_ORIGIN`, `BENGKEL_SITE_SERVICE_TOKEN`, `BENGKEL_BRIDGE_SECRET`, dan `BENGKEL_BRIDGE_ORIGINS`. Simpan nilainya di environment hosting.
+Deployment Preview di domain bawaan Vercel memakai data contoh dan menyimpan perubahan di IndexedDB. Jalankan migrasi dalam `drizzle/` berurutan untuk deployment privat berbasis D1. Cloudflare D1 dan akses melalui akun ChatGPT digunakan oleh deployment privat yang terpisah. Adapter tersebut memakai `BENGKEL_SITE_ORIGIN`, `BENGKEL_SITE_SERVICE_TOKEN`, `BENGKEL_BRIDGE_SECRET`, dan `BENGKEL_BRIDGE_ORIGINS`. Simpan nilainya di environment hosting.

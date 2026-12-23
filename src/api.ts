@@ -1,6 +1,6 @@
 import type { Action, State } from './model'
 
-export type Session = { unlocked: boolean; setup: boolean; email: string; portfolio?: boolean }
+export type Session = { unlocked: boolean; setup: boolean; email: string; portfolio?: boolean; validUntil?: number }
 export class RequestError extends Error {
   code?: string
   status: number

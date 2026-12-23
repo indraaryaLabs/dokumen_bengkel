@@ -1,13 +1,13 @@
 import { BUSINESS_NAME } from '../src/branding.ts'
 import { apply, cleanState, RuleError } from '../src/model.ts'
 import type { Action, State } from '../src/model.ts'
+import { sessionIdleMs, sessionMaxAge } from '../shared/session-policy.ts'
 import { assets } from './assets.generated.ts'
 
 import { hostAuthorization, ownerCookie, remoteIdentity, type Environment, type Store } from './host-auth.ts'
 import { secureCookie, readCookie } from '../shared/auth.mjs'
 
 const cookieName = '__Host-bengkel'
-const maxAge = 12 * 60 * 60
 const requestHeaders = {
   'cache-control': 'no-store',
   'x-content-type-options': 'nosniff',
@@ -53,8 +53,8 @@ function tokenCookie(value: string, duration: number) {
   return cookieName + '=' + value + '; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=' + duration
 }
 async function ownerSession(db: Store, owner: string, token: string, now: number) {
-  return token ? db.prepare('SELECT token FROM garage_sessions WHERE token = ? AND owner = ? AND expires > ?')
-    .bind(await tokenHash(token), owner, now).first() : null
+  return token ? db.prepare('SELECT token, expires, MIN(expires, COALESCE(idle_expires, expires)) AS validUntil FROM garage_sessions WHERE token = ? AND owner = ? AND expires > ? AND COALESCE(idle_expires, expires) > ?')
+    .bind(await tokenHash(token), owner, now, now).first<{ token: string; expires: number; validUntil: number }>() : null
 }
 async function readPinLock(db: Store, owner: string) {
   return db.prepare('SELECT salt, digest, recovery_digest, failures, retry_at FROM garage_locks WHERE owner = ?')
@@ -81,7 +81,9 @@ async function signIn(request: Request, db: Store, owner: string, now: number) {
   if (lock && lock.retry_at > now) return json({ error: 'Terlalu banyak percobaan. Coba lagi setelah dua menit.' }, 429)
   const token = hex(crypto.getRandomValues(new Uint8Array(32)))
   const hashedToken = await tokenHash(token)
-  const storeSession = db.prepare('INSERT INTO garage_sessions (token, owner, expires) VALUES (?, ?, ?)').bind(hashedToken, owner, now + maxAge * 1000)
+  const expires = now + sessionMaxAge * 1000
+  const idleUntil = now + sessionIdleMs
+  const storeSession = db.prepare('INSERT INTO garage_sessions (token, owner, expires, idle_expires) VALUES (?, ?, ?, ?)').bind(hashedToken, owner, expires, idleUntil)
   let recovery = ''
   if (lock && typeof body.recovery === 'string') {
     const supplied = body.recovery.toLowerCase().replace(/[\s-]/g, '')
@@ -99,8 +101,8 @@ async function signIn(request: Request, db: Store, owner: string, now: number) {
         .bind(salt, digest, newRecoveryHash, owner, lock.recovery_digest),
       db.prepare('DELETE FROM garage_sessions WHERE owner = ? AND EXISTS (SELECT 1 FROM garage_locks WHERE owner = ? AND recovery_digest = ?)')
         .bind(owner, owner, newRecoveryHash),
-      db.prepare('INSERT INTO garage_sessions (token, owner, expires) SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM garage_locks WHERE owner = ? AND recovery_digest = ?)')
-        .bind(hashedToken, owner, now + maxAge * 1000, owner, newRecoveryHash),
+      db.prepare('INSERT INTO garage_sessions (token, owner, expires, idle_expires) SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM garage_locks WHERE owner = ? AND recovery_digest = ?)')
+        .bind(hashedToken, owner, expires, idleUntil, owner, newRecoveryHash),
     ])
     if (!change[0].results.length) return json({ error: 'Kode pemulihan sudah digunakan.' }, 409)
   } else if (lock) {
@@ -110,9 +112,9 @@ async function signIn(request: Request, db: Store, owner: string, now: number) {
     }
     const login = await db.batch([
       db.prepare('UPDATE garage_locks SET failures = 0, retry_at = 0 WHERE owner = ? AND digest = ? RETURNING owner').bind(owner, lock.digest),
-      db.prepare('DELETE FROM garage_sessions WHERE owner = ? AND expires <= ?').bind(owner, now),
-      db.prepare('INSERT INTO garage_sessions (token, owner, expires) SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM garage_locks WHERE owner = ? AND digest = ?)')
-        .bind(hashedToken, owner, now + maxAge * 1000, owner, lock.digest),
+      db.prepare('DELETE FROM garage_sessions WHERE owner = ? AND COALESCE(idle_expires, expires) <= ?').bind(owner, now),
+      db.prepare('INSERT INTO garage_sessions (token, owner, expires, idle_expires) SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM garage_locks WHERE owner = ? AND digest = ?)')
+        .bind(hashedToken, owner, expires, idleUntil, owner, lock.digest),
     ])
     if (!login[0].results.length) return json({ error: 'PIN telah berubah. Gunakan PIN terbaru.' }, 409)
   } else {
@@ -125,7 +127,7 @@ async function signIn(request: Request, db: Store, owner: string, now: number) {
     if (!created.meta.changes) return json({ error: 'PIN telah dibuat. Muat ulang untuk masuk.' }, 409)
     await storeSession.run()
   }
-  return json({ unlocked: true, recovery: recovery ? readableCode(recovery) : undefined }, 200, { 'set-cookie': tokenCookie(token, maxAge) })
+  return json({ unlocked: true, recovery: recovery ? readableCode(recovery) : undefined }, 200, { 'set-cookie': tokenCookie(token, sessionMaxAge) })
 }
 
 async function readState(db: Store, owner: string): Promise<State> {
@@ -211,7 +213,7 @@ async function api(request: Request, url: URL, env: Environment) {
   if (url.pathname === '/api/session') {
     if (method === 'GET') {
       const lock = await readPinLock(db, owner)
-      return json({ setup: !lock, unlocked: Boolean(signedIn), email: request.headers.get('oai-authenticated-user-email') ?? '' })
+      return json({ setup: !lock, unlocked: Boolean(signedIn), validUntil: signedIn?.validUntil, email: request.headers.get('oai-authenticated-user-email') ?? '' })
     }
     if (method === 'POST') return signIn(request, db, owner, now)
   }
@@ -227,6 +229,13 @@ async function api(request: Request, url: URL, env: Environment) {
     return response
   }
   if (!signedIn) return json({ error: 'Buka kembali ruang kerja dengan PIN Anda.', code: 'LOCKED' }, 401)
+  if (url.pathname === '/api/activity' && method === 'POST') {
+    const validUntil = Math.min(now + sessionIdleMs, signedIn.expires)
+    const updated = await db.prepare(`UPDATE garage_sessions SET idle_expires = ?
+      WHERE token = ? AND owner = ? AND expires > ? AND COALESCE(idle_expires, expires) > ?`)
+      .bind(validUntil, signedIn.token, owner, now, now).run()
+    return updated.meta.changes ? json({ validUntil }) : json({ error: 'Sesi PIN telah berakhir.', code: 'LOCKED' }, 401)
+  }
   if (url.pathname === '/api/lock' && method === 'POST') {
     await db.prepare('DELETE FROM garage_sessions WHERE token = ? AND owner = ?').bind(await tokenHash(token), owner).run()
     return json({ unlocked: false }, 200, { 'set-cookie': tokenCookie('', 0) })

@@ -1,12 +1,12 @@
 import { scrypt, timingSafeEqual } from 'node:crypto'
 import { promisify } from 'node:util'
 import { apply, cleanState, newDocument, RuleError } from '../src/model.ts'
+import { sessionIdleMs, sessionMaxAge } from './session-policy.ts'
 import { digest, equalSecret, isToken, randomToken, readCookie, secureCookie } from './auth.mjs'
 
 const hashPin = promisify(scrypt)
 const deviceCookie = '__Host-ilham-device'
 const sessionCookie = '__Host-ilham-portfolio'
-const sessionLifetime = 12 * 60 * 60
 const deviceLifetime = 365 * 24 * 60 * 60
 const identifier = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 const headers = { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' }
@@ -36,8 +36,8 @@ export function makePortfolio(store, clock = Date.now) {
     const url = new URL(request.url)
     const now = clock()
     if (path === 'ready' && method === 'GET') return reply({ ready: true, storage: 'private-blob' })
-    if (!['session', 'state', 'lock', 'logout'].includes(path)) return reply({ error: 'Halaman tidak ditemukan.' }, 404)
-    if (!['GET', 'POST'].includes(method) || (['lock', 'logout'].includes(path) && method !== 'POST')) {
+    if (!['session', 'state', 'activity', 'lock', 'logout'].includes(path)) return reply({ error: 'Halaman tidak ditemukan.' }, 404)
+    if (!['GET', 'POST'].includes(method) || (['activity', 'lock', 'logout'].includes(path) && method !== 'POST')) {
       return reply({ error: 'Metode tidak tersedia.' }, 405)
     }
 
@@ -64,14 +64,15 @@ export function makePortfolio(store, clock = Date.now) {
         const version = await store.read(key, method === 'POST')
         const account = version?.value
         const token = readCookie(request, sessionCookie)
-        const unlocked = Boolean(account?.expires > now && isToken(token) && await equalSecret(await digest(token), account.session))
-        const save = async value => {
-          if (JSON.stringify(value).length > 1_200_000) throw new RuleError('Ruang portofolio penuh. Unduh cadangan untuk menyimpan arsip.')
+        const validUntil = account ? Math.min(account.expires, account.idleUntil ?? account.expires) : 0
+        const unlocked = Boolean(validUntil > now && isToken(token) && await equalSecret(await digest(token), account.session))
+        const save = async (value, checkCapacity = false) => {
+          if (checkCapacity && JSON.stringify(value).length > 1_200_000) throw new RuleError('Ruang portofolio penuh. Unduh cadangan untuk menyimpan arsip.')
           if (!await store.write(key, value, version?.etag)) throw new Conflict()
         }
 
         try {
-          if (method === 'GET' && path === 'session') return reply({ setup: !account, unlocked, portfolio: true })
+          if (method === 'GET' && path === 'session') return reply({ setup: !account, unlocked, portfolio: true, validUntil: unlocked ? validUntil : undefined })
           if (path === 'session') {
             const pin = body?.pin
             if (typeof pin !== 'string' || !/^\d{6,10}$/.test(pin)) return reply({ error: 'Masukkan PIN 6–10 digit.' }, 400)
@@ -102,14 +103,19 @@ export function makePortfolio(store, clock = Date.now) {
               next.recovery = await digest(raw)
               recovery = raw.match(/.{8}/g).join('-').toUpperCase()
             }
-            await save({ ...next, session: await digest(session), expires: now + sessionLifetime * 1_000, failures: 0, retryAt: 0 })
+            await save({ ...next, session: await digest(session), expires: now + sessionMaxAge * 1_000, idleUntil: now + sessionIdleMs, failures: 0, retryAt: 0 })
             return reply({ unlocked: true, recovery }, 200, [
-              secureCookie(sessionCookie, session, sessionLifetime),
+              secureCookie(sessionCookie, session, sessionMaxAge),
               secureCookie(deviceCookie, device, deviceLifetime, 'Lax'),
             ])
           }
 
           if (!unlocked) return reply({ error: 'Masukkan PIN untuk membuka ruang ini.', code: 'LOCKED' }, 401)
+          if (path === 'activity') {
+            const idleUntil = Math.min(now + sessionIdleMs, account.expires)
+            if (account.idleUntil === undefined || idleUntil > validUntil) await save({ ...account, idleUntil })
+            return reply({ validUntil: idleUntil })
+          }
           if (path === 'lock' || path === 'logout') {
             await save({ ...account, session: '', expires: 0 })
             return reply({ unlocked: false, redirect: '/' }, 200, [secureCookie(sessionCookie, '', 0)])
@@ -120,7 +126,7 @@ export function makePortfolio(store, clock = Date.now) {
           }
           if (account.operations.includes(body.operation)) return reply(account.state)
           const state = apply(account.state, body.action, body.operation, new Date(now).toISOString())
-          await save({ ...account, state, operations: [...account.operations.slice(-79), body.operation] })
+          await save({ ...account, state, operations: [...account.operations.slice(-79), body.operation] }, true)
           return reply(state)
         } catch (error) {
           if (!(error instanceof Conflict)) throw error

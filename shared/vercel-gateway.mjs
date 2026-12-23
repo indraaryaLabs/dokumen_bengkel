@@ -53,7 +53,7 @@ export function makeGateway(env, forward = fetch) {
         const cookies = response.headers.getSetCookie().filter(value => value.startsWith(ownerCookie + '='))
         return response.ok && cookies.length ? redirect('/', [clear, ...cookies]) : redirect('/?login=expired', [clear])
       }
-      if (!['session', 'state', 'lock', 'logout', 'ready'].includes(path)) return json({ error: 'Halaman tidak ditemukan.' }, 404)
+      if (!['session', 'state', 'activity', 'lock', 'logout', 'ready'].includes(path)) return json({ error: 'Halaman tidak ditemukan.' }, 404)
       if (!['GET', 'POST'].includes(request.method)) return json({ error: 'Metode permintaan tidak tersedia.' }, 405)
       const owner = readCookie(request, ownerCookie)
       const pin = readCookie(request, pinCookie)

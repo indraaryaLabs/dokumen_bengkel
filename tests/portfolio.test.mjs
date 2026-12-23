@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { sessionIdleMs, sessionMaxAge } from '../shared/session-policy.ts'
 import { makePortfolio } from '../shared/portfolio.mjs'
 import { newDocument } from '../src/model.ts'
 
@@ -63,6 +64,27 @@ test('portofolio menyimpan dokumen per browser dan memvalidasi sesi PIN', async 
   now += 121_000
   assert.equal((await owner('session', { pin: '439620', confirm: '439620', recovery })).status, 200)
   assert.equal((await (await owner('state')).json()).docs[0].title, 'Draft portofolio')
+  const issuedAt = now
+  const firstDeadline = (await (await owner('session')).json()).validUntil
+  assert.equal(firstDeadline, now + sessionIdleMs)
+  now += sessionIdleMs - 30_000
+  assert.equal((await owner('activity', {}, 'https://outside.example')).status, 403)
+  assert.equal((await (await owner('activity', {})).json()).validUntil, now + sessionIdleMs)
+  now = firstDeadline
+  assert.equal((await owner('state')).status, 200)
+  while (now + sessionIdleMs < issuedAt + sessionMaxAge * 1000) {
+    const response = await owner('activity', {})
+    assert.equal(response.status, 200)
+    now += sessionIdleMs - 1000
+  }
+  assert.equal((await (await owner('activity', {})).json()).validUntil, issuedAt + sessionMaxAge * 1000)
+  now = issuedAt + sessionMaxAge * 1000
+  assert.equal((await owner('activity', {})).status, 401)
+  assert.equal((await owner('state')).status, 401)
+  assert.equal((await owner('session', { pin: '439620' })).status, 200)
+  now += sessionIdleMs
+  assert.equal((await owner('activity', {})).status, 401)
+  assert.equal((await owner('session', { pin: '439620' })).status, 200)
   assert.equal((await owner('logout', {})).status, 200)
   assert.equal((await owner('state')).status, 401)
 })

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Download, FileText, Image, Share2 } from 'lucide-react'
 import type { PDFDocumentLoadingTask } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import { Dialog, ErrorText } from './ui'
+import { ChoiceField } from './Fields'
 
 type Format = 'pdf' | 'png' | 'jpg'
 const formats = [
@@ -64,9 +65,8 @@ export function ExportDialog({ source, onClose }: { source: File; onClose: () =>
     </div>
     <div className="export-scope">
       {format === 'pdf' ? <span>PDF berisi semua halaman.</span>
-        : pages > 1 ? <label>Halaman gambar<select value={page} onChange={event => { setError(''); setPage(Number(event.target.value)) }}>
-          {Array.from({ length: pages }, (_, index) => <option key={index + 1} value={index + 1}>{index + 1} dari {pages}</option>)}
-        </select></label> : <span>A4 · 1 gambar per halaman</span>}
+        : pages > 1 ? <ChoiceField label="Halaman gambar" value={String(page)} onChange={value => { setError(''); setPage(Number(value)) }}
+          options={Array.from({ length: pages }, (_, index) => ({ value: String(index + 1), label: (index + 1) + ' dari ' + pages }))} /> : <span>A4 · 1 gambar per halaman</span>}
     </div>
     <ErrorText error={error} />
     <div className="dialog-actions">

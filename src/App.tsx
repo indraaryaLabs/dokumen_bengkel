@@ -9,6 +9,7 @@ import { Workspace } from './Workspace'
 export type Theme = 'system' | 'light' | 'dark'
 const presets = new Set(['system', 'light', 'dark'])
 const sessionEvent = 'bengkel-session-changed'
+const activityEvent = 'bengkel-session-activity'
 const nativeSignIn = '/signin-with-chatgpt?return_to=/'
 
 export function App() {
@@ -52,9 +53,43 @@ export function App() {
       }
     } finally { if (revision === loadEpoch.current) setStarting(false) }
   }, [])
+  const verifySession = useCallback(async (clearOnFailure = false) => {
+    const epoch = loadEpoch.current
+    try {
+      const next = await getSession()
+      if (epoch !== loadEpoch.current) return
+      setSession(next)
+      if (!next.unlocked) { setState(null); setRecoveryCode('') }
+    } catch (caught) {
+      if (epoch !== loadEpoch.current) return
+      if (caught instanceof RequestError && caught.code === 'SIGN_IN') { void load(); return }
+      if (clearOnFailure) {
+        setSession(previous => previous && { ...previous, unlocked: false })
+        setRecoveryCode('')
+        setState(null)
+      }
+    }
+  }, [load])
+
+  const renewSession = useCallback(async () => {
+    const epoch = loadEpoch.current
+    try {
+      const result = await request<{ validUntil: number }>('/api/activity', {})
+      if (epoch === loadEpoch.current) {
+        setSession(previous => previous?.unlocked ? { ...previous, validUntil: result.validUntil } : previous)
+        localStorage.setItem(activityEvent, String(result.validUntil))
+      }
+      return result.validUntil
+    } catch (caught) {
+      if (epoch === loadEpoch.current && caught instanceof RequestError && ['LOCKED', 'SIGN_IN'].includes(caught.code ?? '')) void verifySession(true)
+      throw caught
+    }
+  }, [verifySession])
+
   useEffect(() => {
     void load()
     const refreshSession = (event: StorageEvent) => {
+      if (event.key === activityEvent) { void verifySession(); return }
       if (event.key !== sessionEvent) return
       setState(null)
       setRecoveryCode('')
@@ -71,7 +106,7 @@ export function App() {
       window.removeEventListener('storage', refreshSession)
       window.removeEventListener('pageshow', refreshOnReturn)
     }
-  }, [load])
+  }, [load, verifySession])
 
   const commit = useCallback(async (action: Action) => {
     const revision = loadEpoch.current
@@ -111,7 +146,7 @@ export function App() {
   }
 
   if (session?.unlocked && state) {
-    return <><Workspace state={state} commit={commit} theme={theme} onTheme={setTheme} portfolio={session.portfolio} onLock={lock} onLogout={logout} refresh={load} />
+    return <><Workspace state={state} commit={commit} theme={theme} onTheme={setTheme} portfolio={session.portfolio} onLock={lock} onLogout={logout} refresh={load} sessionDeadline={session.validUntil} renewSession={renewSession} verifySession={verifySession} />
       {recoveryCode && <Dialog title="Simpan kode pemulihan" dismissible={false} onClose={() => undefined}>
         <p className="muted">Kode ini membantu Anda membuat PIN baru jika lupa. Simpan di tempat aman. Kode hanya muncul di layar ini.</p>
         <label>Kode pemulihan<input readOnly value={recoveryCode} onFocus={event => event.target.select()} /></label>

@@ -1,7 +1,7 @@
 import { activeInvoice, balances, documentKinds, normalizedPhone, paperTitle, sameSettlement, statusFor, today, type Doc, type Entry, type Kind, type State } from './model.ts'
 
-export type Filter = 'Semua' | 'Draf' | 'Perlu ditagih' | 'Jatuh tempo' | 'Lunas'
-export const filters: Filter[] = ['Semua', 'Draf', 'Perlu ditagih', 'Jatuh tempo', 'Lunas']
+export type Filter = 'Semua' | 'Draf' | 'Perlu ditagih' | 'Jatuh tempo' | 'Lunas' | 'Diarsipkan'
+export const filters: Filter[] = ['Semua', 'Draf', 'Perlu ditagih', 'Jatuh tempo', 'Lunas', 'Diarsipkan']
 
 export function archivedValue(doc: Doc, state: State) {
   const amounts = balances(doc, state, Boolean(doc.supersededBy))
@@ -11,9 +11,10 @@ export function archivedValue(doc: Doc, state: State) {
 export function filterArchive(state: State, search: string, filter: Filter, kind: Kind | '') {
   const terms = search.trim().toLowerCase().split(/\s+/).filter(Boolean)
   return state.docs.filter(doc => {
+    if (Boolean(doc.archivedAt) !== (filter === 'Diarsipkan')) return false
     const status = statusFor(doc, state)
     const dueStates = ['Belum lunas', 'Sebagian dibayar', 'Lewat tempo']
-    const matches = filter === 'Semua' || filter === status ||
+    const matches = filter === 'Semua' || filter === 'Diarsipkan' || filter === status ||
       (filter === 'Perlu ditagih' && doc.kind === 'invoice' && dueStates.includes(status)) ||
       (filter === 'Jatuh tempo' && doc.kind === 'invoice' && status === 'Lewat tempo')
     const content = [

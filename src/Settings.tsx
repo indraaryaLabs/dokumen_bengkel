@@ -6,8 +6,8 @@ import { ErrorText } from './ui'
 import type { Theme } from './App'
 import type { Commit } from './Workspace'
 
-export function Settings({ profile, commit, theme, onTheme, onBack, onSaved, onBackup }: {
-  profile: Profile; theme: Theme; commit: Commit; onTheme: (theme: Theme) => void; onBack: () => void; onSaved: () => void; onBackup: () => void
+export function Settings({ profile, commit, theme, onTheme, onBack, onSaved, onBackup, onLogout }: {
+  profile: Profile; theme: Theme; commit: Commit; onTheme: (theme: Theme) => void; onBack: () => void; onSaved: () => void; onBackup: () => void; onLogout?: () => void
 }) {
   const [data, setData] = useState(() => ({ ...profile, name: BUSINESS_NAME }))
   const [error, setError] = useState('')
@@ -62,5 +62,6 @@ export function Settings({ profile, commit, theme, onTheme, onBack, onSaved, onB
       </section>
       <ErrorText error={error} /><button className="button primary settings-save" disabled={saving}>{saving ? 'Menyimpan…' : 'Simpan pengaturan'}</button>
     </form>
+    {onLogout && <section className="panel"><h2>Akun</h2><button type="button" className="button secondary" onClick={onLogout}>Keluar dari akun</button></section>}
   </main>
 }

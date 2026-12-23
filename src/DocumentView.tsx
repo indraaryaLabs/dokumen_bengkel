@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from 'react'
-import { ArrowLeft, Check, Copy, Download, Ellipsis, FilePenLine, FilePlus2, Link2, MessageCircle, Share2, Wallet } from 'lucide-react'
-import { activeInvoice, balances, currentPaid, formatDate, ledgerEntries, normalizedPhone, paperTemplate, paperTitle, paymentMethods, rupiah, today, type Doc, type Method, type State } from './model'
+import { Archive, ArchiveRestore, ArrowLeft, Check, Copy, Download, Ellipsis, FilePenLine, FilePlus2, Link2, MessageCircle, Share2, Trash2, Wallet } from 'lucide-react'
+import { activeInvoice, balances, canRemoveIssued, currentPaid, formatDate, ledgerEntries, normalizedPhone, paperTemplate, paperTitle, paymentMethods, rupiah, today, type Doc, type Method, type State } from './model'
 import { Dialog, ErrorText, KindIcon, Status } from './ui'
+import { ChoiceField, DateField } from './Fields'
 import { templateStyle } from './document-templates'
 import { ExportDialog } from './ExportDialog'
 import { PrintPreview, usePrintDocument } from './PrintPreview'
@@ -9,14 +10,15 @@ import { nextDocument } from './ledger'
 import { MoneyInput } from './Editor'
 import type { Commit } from './Workspace'
 
-export function DocumentView({ doc, state, commit, onBack, onDuplicate, onRevise, onCreate, onInvoice, open, onNotice, backLabel }: {
+export function DocumentView({ doc, state, commit, onBack, onDuplicate, onRevise, onCreate, onInvoice, open, onNotice, backLabel, onDeleted }: {
   doc: Doc; state: State; commit: Commit; onBack: () => void; onDuplicate: () => void; onRevise: () => void
-  onCreate: (kind: 'balance' | 'receipt') => void; onInvoice: () => void; open: (doc: Doc) => void; onNotice: (message: string) => void; backLabel: string
+  onCreate: (kind: 'balance' | 'receipt') => void; onInvoice: () => void; open: (doc: Doc) => void; onNotice: (message: string) => void; backLabel: string; onDeleted: () => void
 }) {
   const { file, error: pdfError, retry } = usePrintDocument(doc, state)
   const [shareDialog, setShareDialog] = useState(false)
   const [options, setOptions] = useState(false)
   const [exporting, setExporting] = useState(false)
+  const [archiveDialog, setArchiveDialog] = useState<'archive' | 'delete' | null>(null)
   const [payment, setPayment] = useState(false)
   const [reverse, setReverse] = useState('')
   const [reason, setReason] = useState('')
@@ -69,10 +71,21 @@ export function DocumentView({ doc, state, commit, onBack, onDuplicate, onRevise
     finally { setBusy(false) }
   }
 
+  async function updateArchive() {
+    setBusy(true); setFailure('')
+    try {
+      await commit({ type: archiveDialog === 'delete' ? 'delete' : doc.archivedAt ? 'restore' : 'archive', id: doc.id, expected: doc.version })
+      setArchiveDialog(null)
+      if (archiveDialog === 'delete') onDeleted()
+      else onNotice(doc.archivedAt ? 'Dokumen dikembalikan ke daftar.' : 'Dokumen dipindahkan ke Diarsipkan.')
+    } catch (caught) { setFailure((caught as Error).message) }
+    finally { setBusy(false) }
+  }
+
   return <main className="content detail-page">
     <button className="back" onClick={onBack}><ArrowLeft size={17} /> {backLabel}</button>
     <div className="page-heading detail-heading">
-      <div className="detail-identity"><div className="detail-kicker"><span className="ref">{doc.number}</span><Status doc={doc} state={state} /></div><h1>{doc.title}</h1><p className="muted">{doc.customer.name} · {paperTitle(doc)}</p></div>
+      <div className="detail-identity"><div className="detail-kicker"><span className="ref">{doc.number}</span><Status doc={doc} state={state} />{doc.archivedAt && <span className="status neutral">Diarsipkan</span>}</div><h1>{doc.title}</h1><p className="muted">{doc.customer.name} · {paperTitle(doc)}</p></div>
       <div className="detail-buttons">
         <button className="icon-btn outline" onClick={() => setOptions(true)} aria-label="Aksi lainnya"><Ellipsis size={20} /></button>
         {canPay && <button className="button secondary detail-pay-mobile" onClick={() => setPayment(true)}><Wallet size={16} /> Catat bayar</button>}
@@ -117,7 +130,21 @@ export function DocumentView({ doc, state, commit, onBack, onDuplicate, onRevise
       <button className="choice" onClick={() => { setOptions(false); void share() }} disabled={!file}><Share2 size={18} /> <strong>Bagikan PDF</strong></button>
       <button className="choice" onClick={() => { setOptions(false); onDuplicate() }}><Copy size={18} /> <strong>Duplikasi sebagai draf</strong></button>
       {!doc.supersededBy && doc.kind !== 'note' && <button className="choice" onClick={() => { setOptions(false); onRevise() }}><FilePenLine size={18} /> <strong>Buat revisi</strong></button>}
+      <button className="choice" onClick={() => { setOptions(false); setFailure(''); setArchiveDialog('archive') }}>
+        {doc.archivedAt ? <ArchiveRestore size={18} /> : <Archive size={18} />} <strong>{doc.archivedAt ? 'Kembalikan ke daftar' : 'Arsipkan dokumen'}</strong>
+      </button>
+      {canRemoveIssued(doc, state) && <button className="choice" onClick={() => { setOptions(false); setFailure(''); setArchiveDialog('delete') }}>
+        <Trash2 size={18} /><strong>Hapus permanen</strong>
+      </button>}
     </div></Dialog>}
+    {archiveDialog && <Dialog title={archiveDialog === 'delete' ? 'Hapus dokumen permanen?' : doc.archivedAt ? 'Kembalikan dokumen?' : 'Arsipkan dokumen?'} onClose={() => setArchiveDialog(null)} dismissible={!busy}>
+      <p className="muted">{archiveDialog === 'delete' ? 'Dokumen ' + doc.number + ' akan dihapus permanen. Nomor dokumen yang sudah terbit tetap tercatat dalam urutan penomoran.' : doc.archivedAt ? 'Dokumen akan kembali ke daftar utama.' : 'Dokumen akan dipindahkan ke tab Diarsipkan. Pembayaran dan tautan dengan dokumen lain tetap tercatat.'}</p>
+      <ErrorText error={failure} />
+      <div className="dialog-actions"><button className="button secondary" disabled={busy} onClick={() => setArchiveDialog(null)}>Batal</button>
+        <button className={'button ' + (archiveDialog === 'delete' ? 'danger' : 'primary')} disabled={busy} onClick={() => void updateArchive()}>
+          {busy ? 'Menyimpan…' : archiveDialog === 'delete' ? 'Hapus permanen' : doc.archivedAt ? 'Kembalikan' : 'Arsipkan'}
+        </button></div>
+    </Dialog>}
     {exporting && file && <ExportDialog source={file} onClose={() => setExporting(false)} />}
     {shareDialog && <Dialog title="Bagikan dokumen" onClose={() => setShareDialog(false)}>
       <p className="muted">Unduh PDF, lalu lampirkan file ke chat WhatsApp.</p>
@@ -152,8 +179,8 @@ function PaymentDialog({ doc, remaining, paid, commit, onClose, onSaved }: { doc
     <form className="dialog-form" onSubmit={submit}>
       <div className="payment-remaining"><span>Sisa yang dapat dibayar</span><strong>{rupiah(remaining)}</strong></div>
       <MoneyInput label="Nominal diterima" value={amount} onChange={setAmount} />
-      <div className="field-grid"><label>Metode<select value={method} onChange={event => setMethod(event.target.value as Method)}>{paymentMethods.map(value => <option key={value}>{value}</option>)}</select></label>
-        <label>Tanggal diterima<input type="date" value={date} max={today()} required onChange={event => setDate(event.target.value)} /></label></div>
+      <div className="field-grid"><ChoiceField label="Metode pembayaran" value={method} options={paymentMethods.map(value => ({ value, label: value }))} onChange={setMethod} />
+        <DateField label="Tanggal diterima" value={date} max={today()} onChange={setDate} /></div>
       <label>Catatan <small className="optional">Opsional</small><textarea rows={2} maxLength={400} value={note} onChange={event => setNote(event.target.value)} /></label>
       <ErrorText error={error} /><div className="dialog-actions"><button className="button secondary" type="button" onClick={onClose} disabled={busy}>Batal</button><button className="button primary" disabled={busy || amount <= 0 || amount > remaining}>{busy ? 'Mencatat…' : 'Simpan pembayaran'}</button></div>
     </form>

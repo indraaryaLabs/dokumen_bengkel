@@ -34,13 +34,14 @@ export type Doc = {
   template?: DocumentTemplate; title: string; customer: Customer; lines: Line[]; date: string; due: string; lead: string; description: string
   quote: boolean; method: Method; reference: string; externalTotal: number; externalPaid: number
   paidOnIssue?: boolean; paymentDate?: string; signoff?: Signoff
-  number: string; issuedAt: string; updatedAt: string; snapshot: Snapshot | null
+  number: string; issuedAt: string; updatedAt: string; snapshot: Snapshot | null; archivedAt?: string
 }
 export type State = { revision: number; profile: Profile; docs: Doc[]; entries: Entry[]; serials: Record<string, number> }
 export type Action =
   | { type: 'save'; doc: Doc; expected: number }
   | { type: 'issue'; doc: Doc; expected: number }
-  | { type: 'discard'; id: string; expected: number }
+  | { type: 'discard' | 'delete'; id: string; expected: number }
+  | { type: 'archive' | 'restore'; id: string; expected: number }
   | { type: 'payment'; docId: string; amount: number; method: Method; date: string; note: string }
   | { type: 'reverse'; entryId: string; reason: string }
   | { type: 'profile'; profile: Profile }
@@ -264,6 +265,11 @@ export function validateIssue(doc: Doc, state: State) {
   }
 }
 
+export function canRemoveIssued(doc: Doc, state: State) {
+  return Boolean(doc.issuedAt && doc.archivedAt) && !state.entries.some(entry => entry.ledger === doc.ledger)
+    && !state.docs.some(item => item.id !== doc.id && (item.ledger === doc.ledger || item.source === doc.id || item.revises === doc.id))
+}
+
 export function apply(state: State, action: Action, operation: string, stamp = new Date().toISOString()): State {
   must(action && typeof action.type === 'string' && validId(operation), 'Permintaan tidak valid.')
   const next: State = { ...state, docs: [...state.docs], entries: [...state.entries], serials: { ...state.serials }, revision: state.revision + 1 }
@@ -310,6 +316,17 @@ export function apply(state: State, action: Action, operation: string, stamp = n
     const doc = getDoc(state, action.id)
     must(doc && !doc.issuedAt && doc.version === action.expected, 'Draf telah berubah atau sudah diterbitkan.')
     next.docs = next.docs.filter(item => item.id !== doc.id)
+  } else if (action.type === 'delete') {
+    const doc = getDoc(state, action.id)
+    must(doc && doc.version === action.expected, 'Dokumen telah berubah. Muat ulang sebelum melanjutkan.')
+    must(canRemoveIssued(doc, state), 'Arsipkan dokumen terlebih dahulu. Dokumen dengan pembayaran atau dokumen terkait disimpan di arsip.')
+    next.docs = next.docs.filter(item => item.id !== doc.id)
+  } else if (action.type === 'archive' || action.type === 'restore') {
+    const doc = getDoc(state, action.id)
+    must(doc?.issuedAt && doc.version === action.expected, 'Dokumen telah berubah. Muat ulang sebelum melanjutkan.')
+    must(Boolean(doc.archivedAt) === (action.type === 'restore'), 'Status arsip dokumen sudah berubah.')
+    const updated = { ...doc, archivedAt: action.type === 'archive' ? stamp : undefined, updatedAt: stamp, version: doc.version + 1 }
+    next.docs = next.docs.map(item => item.id === doc.id ? updated : item)
   } else if (action.type === 'payment') {
     const doc = getDoc(state, action.docId)
     must(doc?.issuedAt && !doc.supersededBy && (doc.kind === 'invoice' || doc.kind === 'estimate'), 'Pilih invoice atau estimasi aktif.')

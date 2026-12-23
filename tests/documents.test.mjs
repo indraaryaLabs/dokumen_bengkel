@@ -4,6 +4,7 @@ import { decodePDFRawStream, PDFDocument, PDFName, StandardFonts } from 'pdf-lib
 import { unzipSync, strFromU8 } from 'fflate'
 import { apply, balances, cleanState, createFrom, defaultProfile, docTotal, newDocument, newLine, paperTemplate, statusFor, today } from '../src/model.ts'
 import { currentTemplateVersion, documentTemplates, printEditions, templateChoices } from '../src/document-templates.ts'
+import { sessionIdleMs } from '../shared/session-policy.ts'
 import { BUSINESS_NAME } from '../src/branding.ts'
 import { documentFile } from '../src/pdf.ts'
 import { archiveCsv } from '../src/archive-csv.ts'
@@ -294,6 +295,45 @@ test('API menolak akses tanpa identitas atau PIN dan mencegah pembayaran ganda s
   assert.equal((await call('/api/state', { cookie })).status, 401)
   assert.equal((await call('/api/session', { body: { pin: '418306' } })).status, 401)
   assert.equal((await call('/api/session', { body: { pin: '291584', confirm: '291584', recovery } })).status, 401)
-  assert.equal((await call('/api/lock', { cookie: recoveredCookie, body: {} })).status, 200)
+  const renewed = await call('/api/activity', { cookie: recoveredCookie, body: {} })
+  assert.equal(renewed.status, 200)
+  const { validUntil } = await renewed.json()
+  assert.ok(validUntil > Date.now() + sessionIdleMs - 1000)
+  await DB.prepare('UPDATE garage_sessions SET idle_expires = ? WHERE owner = ?').bind(Date.now() - 1, 'owner-one').run()
+  assert.equal((await call('/api/activity', { cookie: recoveredCookie, body: {} })).status, 401)
   assert.equal((await call('/api/state', { cookie: recoveredCookie })).status, 401)
+  const finalLogin = await call('/api/session', { body: { pin: '291584' } })
+  assert.equal(finalLogin.status, 200)
+  const finalCookie = finalLogin.headers.get('set-cookie').split(';')[0]
+  assert.equal((await call('/api/lock', { cookie: finalCookie, body: {} })).status, 200)
+  assert.equal((await call('/api/state', { cookie: recoveredCookie })).status, 401)
+})
+
+test('CRUD draf dan arsip dokumen terbit menjaga versi, pembayaran, dan nomor seri', () => {
+  const draft = sample('estimate')
+  let state = apply(initial, { type: 'save', doc: draft, expected: 0 }, id())
+  state = apply(state, { type: 'save', doc: { ...state.docs[0], title: 'Judul diubah' }, expected: 1 }, id())
+  assert.equal(state.docs[0].title, 'Judul diubah')
+  assert.throws(() => apply(state, { type: 'discard', id: draft.id, expected: 1 }, id()), /telah berubah/)
+  state = apply(state, { type: 'discard', id: draft.id, expected: 2 }, id())
+  assert.equal(state.docs.length, 0)
+
+  state = issue(state, sample('estimate'))
+  const issued = state.docs[0]
+  assert.throws(() => apply(state, { type: 'delete', id: issued.id, expected: issued.version }, id()), /Arsipkan/)
+  state = apply(state, { type: 'archive', id: issued.id, expected: issued.version }, id())
+  assert.equal(filterArchive(state, '', 'Semua', '').length, 0)
+  assert.equal(filterArchive(state, '', 'Diarsipkan', '')[0].id, issued.id)
+  assert.deepEqual(state.docs[0].snapshot, issued.snapshot)
+  state = apply(state, { type: 'restore', id: issued.id, expected: state.docs[0].version }, id())
+  assert.equal(filterArchive(state, '', 'Semua', '')[0].id, issued.id)
+  state = apply(state, { type: 'archive', id: issued.id, expected: state.docs[0].version }, id())
+  state = apply(state, { type: 'delete', id: issued.id, expected: state.docs[0].version }, id())
+  assert.notEqual(issue(state, sample('estimate')).docs[0].number, issued.number)
+
+  state = issue(state, sample('note'))
+  const note = state.docs[0]
+  state = apply(state, { type: 'archive', id: note.id, expected: note.version }, id())
+  assert.deepEqual(state.entries[0].ledger, note.ledger)
+  assert.throws(() => apply(state, { type: 'delete', id: note.id, expected: state.docs[0].version }, id()), /pembayaran/)
 })
